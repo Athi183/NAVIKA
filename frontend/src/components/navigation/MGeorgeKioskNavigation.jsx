@@ -112,6 +112,17 @@ const BUILDINGS = [
   { id: 'ramanujan', label: 'Ramanujan Block' },
 ]
 const ALL_FLOORS = 'all'
+const RAMANUJAN_BROWSE_FLOORS = [
+  { floor_number: 'R6', label: 'Sixth Floor', viewOnly: false },
+  { floor_number: 'R5', label: 'Fifth Floor', viewOnly: false },
+  { floor_number: 'R4', label: 'Fourth Floor', viewOnly: false },
+  { floor_number: 'R3', label: 'Third Floor', viewOnly: true },
+  { floor_number: 'R2', label: 'Second Floor', viewOnly: true },
+  { floor_number: 'R1', label: 'First Floor', viewOnly: true },
+  { floor_number: 'R0', label: 'Ground Floor', viewOnly: true },
+]
+const isRamanujanBrowseOnly = (floor) => typeof floor === 'string' && /^R[0-3]$/.test(floor)
+const ramanujanViewerFloor = (floor) => floor === 'R0' ? 'G' : Number(floor.slice(1))
 
 const buildingOf = (floor) => (floor === SITE ? 'campus' : typeof floor === 'string' ? 'ramanujan' : 'mgeorge')
 
@@ -204,6 +215,10 @@ function KioskHome({ model, lastPlace, onRoute, onThanks }) {
   }
   const scene = mapScene(model, view)
   const panel = view.building === 'campus' ? [] : liftPanelFloors(model, view.building)
+  const displayedPanel = view.building === 'ramanujan' ? RAMANUJAN_BROWSE_FLOORS : panel
+  const embeddedRamanujanView = view.building === 'ramanujan'
+    && (isRamanujanBrowseOnly(view.floor) || view.floor === ALL_FLOORS)
+  const stackedRamanujanView = embeddedRamanujanView && view.floor === ALL_FLOORS
 
   return <div className="flex h-[calc(100dvh-10rem)] min-h-[560px] flex-col gap-3">
     <div className="relative flex gap-3">
@@ -232,16 +247,25 @@ function KioskHome({ model, lastPlace, onRoute, onThanks }) {
 
     <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[1fr_340px]">
       <section className="relative min-h-[360px] overflow-hidden rounded-2xl border-[3px] border-ink-900 shadow-[5px_5px_0_0_#160f0f]">
-        <MGeorgeBuilding3D key={`${view.building}-${view.floor}-${mapKey}`} model={model} floors={scene.floors} labelFloors={scene.labelFloors}
+        {embeddedRamanujanView
+          ? <iframe
+            key={`${view.floor}-${mapKey}`}
+            title={stackedRamanujanView ? 'Ramanujan Block Ground to Sixth Floor stacked preview' : `Ramanujan Block ${RAMANUJAN_BROWSE_FLOORS.find((item) => item.floor_number === view.floor)?.label || 'floor'} 3D model`}
+            src={stackedRamanujanView
+              ? '/ramanujan-viewer/index.html?view=stacked'
+              : `/ramanujan-viewer/index.html?floor=${ramanujanViewerFloor(view.floor)}`}
+            className="absolute inset-0 h-full w-full border-0"
+          />
+          : <MGeorgeBuilding3D key={`${view.building}-${view.floor}-${mapKey}`} model={model} floors={scene.floors} labelFloors={scene.labelFloors}
           showSite={scene.showSite} focus={scene.focus} massing={scene.massing} destination={selected && scene.floors.concat(scene.showSite ? [SITE] : []).includes(selected.floor) ? selected : null}
           onPick={choose} onPickPoint={(floor, xy) => { const place = placeAt(model, floor, xy); if (place) choose(place) }} zoom={zoom}
-          onPickBuilding={(name) => showBuilding(name === 'Ramanujan Block' ? 'ramanujan' : 'mgeorge')} />
-        <div className="absolute bottom-3 left-3 flex gap-2">
+          onPickBuilding={(name) => showBuilding(name === 'Ramanujan Block' ? 'ramanujan' : 'mgeorge')} />}
+        {!embeddedRamanujanView && <div className="absolute bottom-3 left-3 flex gap-2">
           <button type="button" onClick={() => setZoom({ kind: 'in' })} className="flex h-14 w-14 items-center justify-center rounded-xl border-[3px] border-ink-900 bg-white text-ink-900 shadow-[3px_3px_0_0_#160f0f]" aria-label="Zoom in"><Plus className="h-7 w-7" /></button>
           <button type="button" onClick={() => setZoom({ kind: 'out' })} className="flex h-14 w-14 items-center justify-center rounded-xl border-[3px] border-ink-900 bg-white text-ink-900 shadow-[3px_3px_0_0_#160f0f]" aria-label="Zoom out"><Minus className="h-7 w-7" /></button>
           <button type="button" onClick={backToMe} className="flex h-14 items-center gap-2 rounded-xl border-[3px] border-ink-900 bg-white px-4 text-base font-bold text-ink-900 shadow-[3px_3px_0_0_#160f0f]"><LocateFixed className="h-6 w-6" />Back to me</button>
-        </div>
-        <p className="pointer-events-none absolute right-3 top-3 rounded-full bg-black/55 px-3 py-1.5 text-sm font-medium text-white">Drag to turn · pinch to zoom</p>
+        </div>}
+        {!embeddedRamanujanView && <p className="pointer-events-none absolute right-3 top-3 rounded-full bg-black/55 px-3 py-1.5 text-sm font-medium text-white">Drag to turn · pinch to zoom</p>}
       </section>
 
       <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto">
@@ -254,13 +278,16 @@ function KioskHome({ model, lastPlace, onRoute, onThanks }) {
             <button key={item.id} type="button" onClick={() => showBuilding(item.id)} aria-pressed={view.building === item.id}
               className={`rounded-xl border-[3px] border-ink-900 px-2 py-3 text-sm font-bold leading-4 ${view.building === item.id ? 'bg-ink-900 text-white' : 'bg-white text-ink-900 hover:bg-brand-100'}`}>{item.label}</button>)}
         </div>
-        {panel.length > 0 && <div className="rounded-xl border-[3px] border-ink-900 bg-cream-50 p-3" role="group" aria-label="Floor">
+        {displayedPanel.length > 0 && <div className="rounded-xl border-[3px] border-ink-900 bg-cream-50 p-3" role="group" aria-label="Floor">
           <p className="mb-2 text-xs font-bold uppercase tracking-widest text-slate-500">Floor</p>
           <div className="grid grid-cols-3 gap-2">
-            {panel.map((item) => {
+            {displayedPanel.map((item) => {
               const active = view.floor === item.floor_number
               const here = item.floor_number === model.kiosk.floor
-              return <button key={item.floor_number} type="button" onClick={() => setView({ building: view.building, floor: item.floor_number })} aria-pressed={active}
+              return <button key={item.floor_number} type="button" onClick={() => {
+                if (item.viewOnly) { setSelected(null); setBrowsing(false) }
+                setView({ building: view.building, floor: item.floor_number })
+              }} aria-pressed={active}
                 className={`flex h-16 flex-col items-center justify-center rounded-xl border-[3px] border-ink-900 text-3xl font-black leading-8 ${active ? 'bg-ink-900 text-white' : 'bg-white text-ink-900'}`}>
                 {levelOf(item.floor_number) === 0 ? 'G' : levelOf(item.floor_number)}
                 {here && <span className={`text-[11px] font-bold leading-3 ${active ? 'text-blue-200' : 'text-blue-700'}`}>● You</span>}
