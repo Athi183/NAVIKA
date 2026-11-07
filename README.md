@@ -61,9 +61,11 @@ with the DXF/IFC pipeline packages. Never commit `.venv/`.
 ## Run the kiosk app
 
 ```bash
-cd frontend
+cd ramanujan-viewer
+npm install                 # the kiosk embeds this viewer's unchanged build
+cd ../frontend
 npm install
-npm run dev            # http://localhost:5173 (also reachable on the LAN)
+npm run dev                 # http://localhost:5173 (also reachable on the LAN)
 ```
 
 - `/navigation` is the kiosk route finder. The kiosk is the fixed start point.

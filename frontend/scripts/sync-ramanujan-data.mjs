@@ -1,13 +1,17 @@
 // Copies the Ramanujan floor data from the viewer (its single source of truth)
 // into this app's public/data. Runs automatically before `npm run dev` and
 // `npm run build`; the copies are git-ignored.
-import { cpSync, existsSync, readdirSync } from 'node:fs'
+import { cpSync, existsSync, readdirSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const source = join(here, '../../ramanujan-viewer/public/data')
 const target = join(here, '../public/data')
+const viewerRoot = join(here, '../../ramanujan-viewer')
+const viewerBuild = join(viewerRoot, 'dist')
+const embeddedViewer = join(here, '../public/ramanujan-viewer')
 
 if (!existsSync(source)) {
   console.warn(`sync-ramanujan-data: ${source} not found, keeping existing copies`)
@@ -19,3 +23,13 @@ for (const name of entries) {
   cpSync(join(source, name), join(target, name), { recursive: true })
 }
 console.log(`sync-ramanujan-data: copied ${entries.join(', ')}`)
+
+// Embed the standalone viewer build unchanged so the kiosk preview uses the
+// same full semantic model as ramanujan-viewer, rather than a second renderer.
+execFileSync('npm', ['run', 'build'], { cwd: viewerRoot, stdio: 'inherit' })
+if (!existsSync(join(viewerBuild, 'index.html'))) {
+  throw new Error(`Ramanujan viewer build did not produce ${viewerBuild}/index.html`)
+}
+rmSync(embeddedViewer, { recursive: true, force: true })
+cpSync(viewerBuild, embeddedViewer, { recursive: true })
+console.log('sync-ramanujan-data: embedded the standalone Ramanujan viewer')
