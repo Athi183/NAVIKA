@@ -673,7 +673,7 @@ function RamanujanApp() {
       />
       <gridHelper
         args={[100, 100]}
-        position={[centerX, 0, centerZ]}
+        position={[centerX, ["G", "1", "2", "3"].includes(floorId) ? -0.2 : 0, centerZ]}
       />
 
       <OrbitControls
