@@ -1,0 +1,11 @@
+# Runtime dependencies for the Flask API container. Kept separate from
+# requirements.txt, which also installs CAD/IFC processing and local tools.
+-r backend/requirements.txt
+-r rag/requirements.txt
+
+gunicorn==23.0.0
+langchain-groq==0.3.7
+python-dotenv==1.1.1
+pyttsx3==2.90
+transformers==4.57.6
+torch==2.10.0

@@ -1,196 +1,412 @@
 # NAVIKA
 
-NAVIKA is a smart campus assistant and indoor-navigation kiosk for MITS. It is
-installed at reception in the M. George Block. Visitors can either **ask about
-the campus** (a RAG assistant with voice) or **find a place** (shortest walking
-route from the kiosk, shown in 3D with a person walking it).
+NAVIKA is a campus information assistant and indoor navigation prototype for
+MITS. The kiosk frontend lets visitors browse campus information, explore
+interactive 3D campus and building views, choose a destination, and receive a
+route preview with turn instructions. A QR link can hand that route to a phone.
+The Flask backend powers the assistant, directory lookups, Malayalam speech,
+and staff-managed route closures.
+
+> **Project status:** the application and route graphs are working prototypes.
+> Route geometry, connector positions, and travel-time assumptions still need
+> on-site review before the directions should be treated as authoritative.
+> Phone guidance does not provide precise indoor GPS positioning.
+
+## Architecture
+
+```mermaid
+flowchart TB
+  subgraph Authoring[Building data preparation — offline]
+    CAD[DXF / IFC / PDF / OSM sources]
+    Scripts["Python processing scripts<br/>ezdxf · IfcOpenShell · NumPy · SciPy · Shapely"]
+    Review[Review images, audits, destination metadata]
+    RuntimeData["Generated JSON / PNG / CSV<br/>frontend/public/data · data/navigation"]
+    CAD --> Scripts --> Review --> RuntimeData
+  end
+
+  subgraph Browser[Visitor browser — React / Vite]
+    UI["Home · Ask NAVIKA · Navigation<br/>Directories · Mobile route · Staff closures"]
+    Scene["Three.js / React Three Fiber<br/>Campus and 3D floor visualizations"]
+    Graph["Frontend route service<br/>walkable graph · Dijkstra · route steps"]
+    QR["QR route handoff<br/>/route?to=..."]
+    UI --> Scene
+    UI --> Graph
+    Graph --> Scene
+    Graph --> QR
+  end
+
+  subgraph API[Flask API — Gunicorn in container for deployment]
+    Endpoints["/health · chat · TTS · directories<br/>closures · reset"]
+    Interaction["Query preprocessing · NLU<br/>conversation context"]
+    RAG[LangChain retrieval · embeddings · FAISS]
+    Groq[Groq hosted language model]
+    SQLite[(SQLite destination catalog)]
+    ClosureFile[(Local JSON closure state)]
+    Endpoints --> Interaction --> RAG --> Groq
+    Endpoints --> SQLite
+    Endpoints --> ClosureFile
+  end
+
+  RuntimeData --> Browser
+  UI <-->|HTTPS JSON / audio| Endpoints
+  QR --> Phone["Phone route page<br/>step progression · GPS outdoors · motion indoors"]
+```
+
+The diagram separates **runtime** from **data preparation**. The browser loads
+the generated geometry and route graph as static files. It calculates walking
+routes itself; the Flask service is not the route-calculation server. The
+backend handles assistant and administration APIs. Python graph and CAD tools
+are used to produce and inspect data, while the current kiosk route service is
+JavaScript.
+
+## What the application contains
+
+- **Kiosk and information pages:** home, Ask NAVIKA, navigation, admissions,
+  departments, placements, and teacher/faculty lookup.
+- **3D views:** campus context, M. George Block floors, and Ramanujan Block
+  floors. Three.js and React Three Fiber render room colors, walls, floor
+  plates, labels, connector shafts, and route overlays from processed assets.
+- **Indoor/outdoor route preview:** select a destination and view the route
+  from the kiosk, including building/floor transitions, instructions, distance,
+  and an estimated time based on configured assumptions.
+- **Phone handoff:** a QR code opens a focused phone route page. It carries a
+  destination and route options in a time-limited URL. Phone progress can use
+  motion sensors where supported; GPS is used outdoors only. Indoor phone
+  positioning is not survey-grade or guaranteed.
+- **Route closures:** the staff page can mark an area, shaft, or inter-building
+  link closed. Routing can avoid closures and has an emergency exit route mode.
+  Updating closures requires a backend and the staff key.
+- **Assistant:** campus questions use semantic retrieval and a hosted Groq
+  model. English browser speech and server-generated Malayalam audio are
+  available through different paths.
+
+## Navigation and spatial data
+
+### Runtime route calculation
+
+`frontend/src/services/mgeorgeRoute.js` loads building and floor configuration,
+walkable floor graphs, walls, and room/destination metadata from
+`frontend/public/data/MGeorge_nav/` and `frontend/public/data/Ramanujan_nav/`.
+For a chosen start and destination it runs Dijkstra over the generated graph,
+then assembles per-floor route legs, connector transitions, turn instructions,
+route drawing geometry, and an estimated duration. The graph can join the
+M. George Block, Ramanujan Block, and modeled outdoor campus paths where
+connector/link data exists.
+
+Route options include step-free routing and evacuation routing. Travel-time
+values use assumptions such as walking speed, stair time, lift wait, and lift
+ride time; they are estimates, not measurements of a particular visitor or
+live lift service. Connector availability is represented in the building data.
+
+The phone URL is generated by the frontend and opens `/route`. It contains the
+destination, selected options, and an expiry time. Indoor route steps may be
+advanced with supported phone motion sensors or manually. On HTTPS, outdoor
+GPS may help progress along a campus route. The system does not use indoor GPS,
+Bluetooth beacons, UWB, or a surveyed indoor positioning network.
+
+### How the graph data is built
+
+1. Original drawings and models are kept as source material under
+   `data/original_sources/` where licensing and repository policy allow.
+2. Python scripts parse drawing/model geometry and produce reviewable walls,
+   room regions, labels, floor outlines, candidate walkable space, and graph
+   files. The M. George graph builder rasterizes obstacles, opens detected
+   doors, finds connected walkable areas, and reduces them to corridor
+   centerline nodes and edges.
+3. Destination metadata in `data/navigation/`, floor connector mappings, and
+   reviewed geometry feed the generated runtime files in
+   `frontend/public/data/`.
+4. The browser loads these assets and builds routes at runtime. Navigation does
+   not require the original DXF or IFC file to be parsed in the browser.
+
+The outputs include `building.json`, per-floor `*_walkable_graph.json`,
+`*_walls.json`, `*_rooms.json`, room textures/previews, and campus context files
+such as `site_graph.json`, `campus_massing.json`, `campus_osm.json`, and terrain
+data when present. Ramanujan's detailed source geometry is maintained in
+`ramanujan-viewer/public/data/`; the kiosk syncs its `Ramanujan_F*` files and
+floor slab data before development and production builds.
+
+The spatial data falls into three useful groups:
+
+- **Geometric:** wall segments, room outlines/regions, coordinates, floor
+  footprints, elevations, and campus outlines. Most runtime geometry is JSON;
+  some room color textures and review previews are PNG.
+- **Semantic:** destination IDs, room names, categories, floor names, and
+  source/confidence metadata. These are attached to generated room/place data
+  and hand-reviewed files under `data/navigation/`.
+- **Topological:** corridor/walkable nodes, edges, doors/access points,
+  connector shafts, and links between floors/buildings. These are graph JSON
+  files consumed by the browser's route service.
+
+Spatial CSV exports are used as review/RAG documents when included in the
+ingestion corpus; the runtime router reads the graph JSON, not the CSV exports.
+
+**Review matters:** a generated connection is only as accurate as the source
+plan, layer interpretation, alignment, door detection, connector mapping, and
+human review. Some alignments and bridge dimensions remain estimates. Review
+the route documentation and generated audits before presenting routes as
+real-world directions.
+
+## Assistant, RAG, and APIs
+
+### Assistant request flow
+
+1. The React frontend sends a typed question to `POST /api/chat`.
+2. `interaction/` cleans the query, identifies intent/entities, and maintains
+   short follow-up context for that browser session.
+3. `rag/place_lookup.py` checks the SQLite destination catalog for relevant
+   places so the UI can offer route links.
+4. `rag/app.py` retrieves relevant college information from a FAISS index using
+   sentence-transformer embeddings, then calls the configured Groq model to
+   write an answer.
+5. The frontend displays the answer and any matched place cards or routes.
+
+The FAISS index is a generated artifact at `rag/vectorstore/`, ignored by Git.
+It must be built or securely supplied before full RAG answers are available.
+The SQLite file at `rag/data/spatial/navika_places.db` is a generated local
+catalog for place lookup, not a hosted PostgreSQL database. Rebuild it after
+changing place/navigation data. There is no PostgreSQL service in this project.
+
+### Flask endpoints
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/health` | Health check for the API container |
+| `POST /api/chat` | Process a question, retrieve an answer, and return matched place IDs |
+| `POST /api/tts/malayalam` | Return Malayalam speech as WAV audio |
+| `GET /api/faculty` | Return faculty directory data |
+| `GET /api/placements` | Return placement data |
+| `GET /api/departments` | Return department data |
+| `POST /api/reset` | Clear the current in-memory chat context for a session |
+| `GET /api/closures` | Read closure/emergency state |
+| `POST /api/closures` | Save closure/emergency state when `NAVIKA_STAFF_KEY` is configured |
+
+There is no Flask `/route` API used by the current kiosk. The older Python
+navigation modules contain graph utilities, algorithms, generators, review
+tools, and experiments; the production-style browser route flow is based on
+generated JSON and frontend Dijkstra.
+
+## Technology stack and storage
+
+| Area | Technologies | Role |
+|---|---|---|
+| Kiosk frontend | React, JavaScript, Vite, React Router, Tailwind CSS | Pages and responsive UI |
+| 3D | Three.js, React Three Fiber, Drei | Campus/building scenes, floors, route overlays |
+| QR and page content | `qrcode.react`, `react-markdown`, `remark-gfm`, Lucide | QR links, formatted answers, icons |
+| API | Python, Flask, Flask-CORS; Gunicorn in deployment | Assistant, directory, TTS and closure endpoints |
+| Query understanding | Python preprocessing, NLU, conversation context; Groq client | Intent/entity extraction and follow-ups |
+| RAG | LangChain, sentence-transformers, FAISS, Groq | Retrieval and answer generation |
+| Navigation | JavaScript Dijkstra at runtime; Python NetworkX/graph utilities in tools | Walkable graph routing and data analysis |
+| Spatial processing | Python, ezdxf, IfcOpenShell, NumPy, SciPy, Shapely, trimesh, Matplotlib | Convert/review architectural data |
+| Data formats | JSON, CSV, PNG, SQLite, FAISS artifacts | Runtime geometry, metadata, exports, retrieval |
+
+There is no central production database configured. Runtime floor/route assets
+are static JSON files. SQLite and FAISS are local generated files. Chat context
+is stored in backend process memory. Closure state is stored in a JSON file by
+default. Those last two choices are fine for a single-process demo, but they
+reset on restart and are not shared between multiple replicas.
 
 ## Repository map
 
 ```text
 NAVIKA_MAIN_PROJECT/
-├── frontend/                React kiosk app: Home, Ask NAVIKA, Navigation, phone route page
-│   ├── public/data/         Data the app loads at runtime (MGeorge_nav/, MGeorge_DXF/;
-│   │                        Ramanujan_F*/ is copied in from ramanujan-viewer/ on dev/build)
-│   └── src/                 pages/, components/, services/ (mgeorgeRoute.js = kiosk routing)
-├── backend/                 Flask API (backend/app.py → /api/chat) and navigation algorithms
-│   └── navigation/          graph.py, dijkstra.py, tests, DXF tools
-├── interaction/             Voice pipeline: speech-to-text, NLU, context, text-to-speech
-├── rag/                     RAG assistant: crawl + ingest → FAISS vector store → Groq answers
-├── ramanujan-viewer/        Ramanujan Block 3D floor viewer (separate Vite + TypeScript app);
-│                            public/data/ is the source of the Ramanujan floor data
-├── scripts/                 Data pipelines (DXF/IFC → JSON); scripts/inspection/ = one-off checks
+├── README.md, amplify.yml, Dockerfile, requirements-deploy.txt
+├── frontend/                    React/Vite visitor and kiosk application
+│   ├── src/pages/                Home, assistant, navigation, phone, staff, directories
+│   ├── src/components/navigation/ 2D/3D scenes, route UI, steps, connectors
+│   ├── src/services/             Chat, route, closure, tracking, and presentation logic
+│   ├── src/data/                 Demo data and candidate/reference datasets
+│   ├── public/data/              Runtime geometry, graph, labels, textures, campus data
+│   └── scripts/sync-ramanujan-data.mjs
+├── ramanujan-viewer/             Separate React/TypeScript Ramanujan 3D viewer and source data
+├── backend/                      Flask API, closure persistence, Python navigation utilities
+│   └── navigation/               Graph models, Dijkstra/A*, review tooling and tests
+├── interaction/                  Text preprocessing, NLU, context, STT/TTS modules
+├── rag/                          Crawling/ingestion, FAISS RAG, SQLite place lookup
+├── scripts/                       DXF/IFC processing, graph generation, terrain/massing
 ├── data/
-│   ├── original_sources/    Original CAD/BIM/PDF drawings (DXF, IFC, RVT, RFA, PDF)
-│   ├── navigation/          Hand-reviewed kiosk destinations (names, positions, confidence)
-│   ├── college/             core_facts.json (used by rag/)
-│   └── campus_demo/         Early demo map
-├── inspection_navigation/   Review images and audit JSON for the generated geometry
-├── knowledge_base/          Source inventory for the assistant
-└── docs/                    Guides (see below)
+│   ├── original_sources/         Supplied CAD/BIM/PDF/OSM sources
+│   ├── navigation/               Reviewed destination and connector configuration
+│   ├── college/                  Curated college facts
+│   └── campus_levels/, campus_demo/ Supporting campus data and older demos
+├── inspection_navigation/         Generated previews and audits for review
+├── knowledge_base/                Assistant source inventory/material
+└── docs/                          Architecture, navigation, handoff, deployment guides
 ```
 
-| Area | Maintainers |
-|---|---|
-| `frontend/`, `backend/`, kiosk navigation | Athira |
-| `rag/` | Anna, Esha |
-| `interaction/` | Esha |
-| `ramanujan-viewer/`, `scripts/`, `inspection_navigation/` | Fathima |
+Keep `interaction/` and `rag/` at the repository root: imports and data paths
+are resolved relative to these directories. The original source plans are
+inputs to the processing workflow; the kiosk consumes generated assets.
 
-`rag/` and `interaction/` locate their files relative to their own folder
-(`rag/` also reads `data/college/core_facts.json`), so keep these folders where
-they are.
+## Run locally
 
-## Requirements
+### Prerequisites
 
-- Node.js 18+ and npm
-- Python 3.10+
-- Chrome or Edge, for browser speech recognition and WebGL (3D)
+- Node.js 20.19+ or 22.12+ and npm (required by the locked Vite release).
+- Python 3.12 recommended for the pinned API/RAG and spatial-processing stack.
+- Chrome or Edge recommended for browser speech features and WebGL.
+- A Groq API key and a generated FAISS index for live assistant responses.
 
-## Python environment (one for everything)
-
-```bash
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements.txt     # backend + rag + interaction + drawing pipelines
-```
-
-`requirements.txt` combines `backend/`, `rag/` and `interaction/` requirements
-with the DXF/IFC pipeline packages. Never commit `.venv/`.
-
-## Run the kiosk app
+### Frontend
 
 ```bash
 cd frontend
-npm install
-npm run dev            # http://localhost:5173 (also reachable on the LAN)
-```
-
-- `/navigation` is the kiosk route finder. The kiosk is the fixed start point.
-- `/navigation?to=mg1_tagore_library` opens a route directly.
-- `/navigation?view=indoor|mgeorge|campus` shows the earlier Ramanujan, M. George and campus visualisations.
-- `npm run build` builds for production and `npm run lint` checks the code.
-
-For phone and QR testing, open the LAN URL that Vite prints
-(`http://192.168.x.x:5173/`), not `localhost`. The phone must be on the same
-network.
-
-## Run the backend (chat API)
-
-`backend/app.py` serves `/api/health`, `/api/chat` and `/api/reset` on port 8000.
-Each chat goes through `interaction/` (cleaning, intent, follow-ups) and then
-`rag/app.py` (answer):
-
-```bash
-.venv/bin/python backend/app.py
-```
-
-For the kiosk to use the real assistant instead of demo answers, create
-`frontend/.env.local` (git-ignored) containing `VITE_API_BASE_URL=http://localhost:8000`.
-The kiosk dev server also proxies `/api` to `http://127.0.0.1:8000`; set
-`NAVIKA_BACKEND_URL` to point it somewhere else.
-
-## RAG assistant
-
-`rag/ingest.py` crawls and loads the college sources and builds the FAISS index
-in `rag/vectorstore/`. `rag/app.py` retrieves matching passages and asks the
-Groq model. Put the key in an untracked `.env`:
-
-```env
-GROQ_API_KEY=your_key_here
-```
-
-Rebuild the vector store whenever the college content changes:
-
-```bash
-python rag/ingest.py --recrawl
-```
-
-(omit `--recrawl` to rebuild from the cached crawl instead of re-fetching the
-site). `rag/vectorstore/` is not committed, and `rag/crawl_cache.pkl` stores
-the raw crawl so the index can be rebuilt without crawling again. Never
-commit secrets.
-
-`backend/app.py` wires the RAG assistant to the kiosk: it serves
-`/api/chat` (through `interaction/`), plus instant, LLM-free
-`/api/faculty`, `/api/placements` and `/api/departments` endpoints that
-parse the crawled source data directly for the kiosk's structured Find a
-Teacher, Placements and Departments pages.
-
-The chat's route buttons use a SQLite destination catalog generated from the
-kiosk's navigation JSON:
-
-```bash
-python rag/build_place_index.py
-```
-
-`rag/ingest.py` rebuilds this catalog before embedding its destination records.
-Rebuild it after regenerating navigation data, then rebuild the RAG index so
-retrieval also reflects the current destinations. The chat returns matching
-destination IDs; `/navigation?to=<place_id>` remains responsible for routing.
-
-## Interaction (voice) pipeline
-
-1. `stt.py` records microphone speech.
-2. `preprocess.py` cleans the text.
-3. `nlu.py` finds the intent and entities.
-4. `context.py` resolves follow-up questions.
-5. `main.py` sends the structured query to RAG.
-6. `tts.py` speaks the answer.
-
-The Python microphone path is separate from the browser's microphone input.
-
-## Ramanujan 3D viewer
-
-```bash
-cd ramanujan-viewer
-npm install
+npm ci
 npm run dev
 ```
 
-Its data in `ramanujan-viewer/public/data/` comes from `scripts/extract_floor_walls.py`,
-`scripts/generate_floor_regions.py` and related scripts. The kiosk app copies
-`Ramanujan_F*` and `floor_slab_footprints.json` from there automatically
-(`npm run sync:ramanujan`, run before `dev` and `build`). Edit the viewer's
-copy, never the kiosk's.
-
-## Kiosk navigation data
+Open the URL printed by Vite, normally `http://localhost:5173`. The predev
+script syncs Ramanujan viewer data into the kiosk's public folder. Production
+build:
 
 ```bash
-.venv/bin/python scripts/build_mgeorge_nav_graph.py --preview inspection_navigation/mgeorge_floor01_walkable_preview.png
-cd backend/navigation && ../../.venv/bin/python test_mgeorge_graph.py
+npm run build
+npm run preview
 ```
 
-See [docs/MGEORGE_KIOSK_NAVIGATION.md](docs/MGEORGE_KIOSK_NAVIGATION.md) for how
-the walkable graph is built from the DXF and how to review destinations.
+### Backend
 
-## Configuration
+From the repository root, install the combined development and spatial tools:
 
-`frontend/.env` (optional). Never put private keys in `VITE_*` variables,
-because Vite includes them in the browser bundle.
+```bash
+python3 -m venv .venv
+source .venv/bin/activate       # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+Provide `GROQ_API_KEY` in the environment or in an untracked `rag/.env` file.
+Then run:
+
+```bash
+python backend/app.py
+```
+
+The API listens on port 8000 by default. Check `http://localhost:8000/api/health`.
+For the frontend's chat, directory, TTS, and closure API calls, set
+`VITE_API_BASE_URL` to the backend origin. The Vite server also has a `/api`
+development proxy; `NAVIKA_BACKEND_URL` changes its target. Never put private
+keys in a `VITE_*` variable: Vite publishes those values in the browser bundle.
+
+### Frontend environment values
+
+Create `frontend/.env.local` as needed (do not commit it):
 
 ```env
-VITE_API_BASE_URL=http://localhost:8000     # real chat backend; omit for demo answers
-VITE_ENABLE_CHAT_DEMO_MODE=true             # force demo answers even with a backend URL
+# Backend origin for chat, directory, TTS and closure API calls.
+VITE_API_BASE_URL=http://localhost:8000
+
+# Force demo chat even if an API URL is set. Set false for live chat.
+VITE_ENABLE_CHAT_DEMO_MODE=false
+
+# Optional base address for QR links when the kiosk itself is opened via localhost.
+VITE_NAVIKA_BASE_URL=http://192.168.1.20:5173
+
+# Optional kiosk inactivity timeout in milliseconds.
+VITE_NAVIKA_KIOSK_IDLE_MS=120000
 ```
 
-## Troubleshooting
+For phone scanning during local development, set `VITE_NAVIKA_BASE_URL` to a
+LAN address reachable from the phone, not `localhost`; the phone and kiosk
+computer must be on the same network. Deployed QR links normally use the
+website's own HTTPS origin.
 
-- **npm cannot find package.json:** run npm inside `frontend/` (kiosk) or
-  `ramanujan-viewer/` (viewer). The repo root has no `package.json`.
-- **Assistant gives demo answers:** start the backend and add
-  `frontend/.env.local` as described above.
-- **Voice input unavailable:** use Chrome or Edge, allow the microphone, and
-  open the app on `localhost` or HTTPS. Typed input always works.
-- **3D view blank:** the browser or GPU has WebGL disabled. Enable hardware
-  acceleration; the route steps still show as text.
-- **QR code does not open on a phone:** use the LAN URL, keep the phone on the
-  same network, and allow the port through the firewall.
+## Data generation and maintenance
 
-## Docs
+Install the full Python requirements before processing CAD/BIM files:
 
-- [docs/MGEORGE_KIOSK_NAVIGATION.md](docs/MGEORGE_KIOSK_NAVIGATION.md): kiosk routing pipeline and review steps
-- [docs/RAMANUJAN_DXF_MULTIFLOOR.md](docs/RAMANUJAN_DXF_MULTIFLOOR.md): Ramanujan multi-floor DXF processing
-- [docs/CODEX_HANDOFF_REPORT.md](docs/CODEX_HANDOFF_REPORT.md): CAD-to-3D methodology and data caveats
-- [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md): original architecture guide (Phase-I demo)
-- [data/original_sources/README.md](data/original_sources/README.md): what the source drawings are
+```bash
+pip install -r requirements.txt
+```
+
+The relevant scripts include:
+
+| Script | Main output or use |
+|---|---|
+| `scripts/build_mgeorge_nav_graph.py` | M. George walkable graph, walls, rooms and review outputs |
+| `scripts/build_ramanujan_nav_graph.py` | Ramanujan floor route data and bridge connection to M. George |
+| `scripts/build_campus_nav_graph.py` | Outdoor campus paths and graph data |
+| `scripts/build_campus_massing.py` | Campus building massing/floor outlines |
+| `scripts/build_campus_osm.py` | OpenStreetMap campus layer and coordinate support |
+| `scripts/build_campus_terrain.py` | Campus terrain surface from measured elevation data |
+| `scripts/extract_floor_walls.py` | Wall geometry from floor source drawings |
+| `scripts/generate_floor_regions.py` | Room region/floor color geometry |
+| `scripts/generate_floor_slab_footprints.py` | Floor plate footprints for stacked views |
+| `rag/build_place_index.py` | Rebuild SQLite place catalog from route data |
+| `rag/ingest.py` | Crawl/assemble assistant sources and build the FAISS vector index |
+
+Example M. George graph generation and preview:
+
+```bash
+python scripts/build_mgeorge_nav_graph.py \
+  --preview inspection_navigation/mgeorge_floor01_walkable_preview.png
+```
+
+After changing destination/graph data, rebuild the SQLite catalog. If the
+assistant should retrieve the changed spatial CSV data, rebuild the RAG index
+as well:
+
+```bash
+python rag/build_place_index.py
+python rag/ingest.py
+# Add --recrawl to fetch updated college website content before indexing.
+```
+
+The Ramanujan public files used by the kiosk are copied from the viewer before
+`npm run dev` and `npm run build`. Edit the source of truth under
+`ramanujan-viewer/public/data/`, not a generated kiosk copy.
+
+## Tests and checks
+
+Run the focused browser-side unit tests from `frontend/`:
+
+```bash
+npm test
+```
+
+Run Python navigation and closure tests from the repository root:
+
+```bash
+python -m unittest backend.navigation.test_weighted_dijkstra -v
+python -m unittest backend.navigation.test_walkable_graph -v
+python -m unittest backend.test_closures -v
+```
+
+Other data-review tools and tests are documented in `backend/navigation/README.md`
+and the guides below. Generated graph checks do not replace review against the
+source plan and a physical walk-through.
+
+## Deployment
+
+The repository has local deployment configuration for a static frontend and a
+containerized API. The frontend uses the root `amplify.yml` monorepo build
+spec. The root `Dockerfile` runs the API with Gunicorn, and
+`requirements-deploy.txt` omits drawing-authoring dependencies. Deployment
+still requires AWS account setup, the Groq secret, the FAISS index, an exact
+production CORS origin, and a decision on durable closure/session storage.
+See [docs/AWS_DEPLOYMENT.md](docs/AWS_DEPLOYMENT.md) for AWS setup and current
+limits. The repository does not create cloud resources.
+
+## Security and data notes
+
+- Never commit `.env` files, API keys, AWS credentials, or staff keys.
+- `VITE_*` values are public frontend build values, not secrets.
+- Closure reads are public; closure writes require `NAVIKA_STAFF_KEY`. This is
+  a shared-key prototype, not a full staff authentication system.
+- AWS container filesystems are ephemeral. Current JSON closure persistence
+  and in-memory chat sessions are not reliable shared storage for multiple
+  tasks or restarts.
+- Review source-plan permissions before distributing originals. The repo may
+  contain supplied CAD/BIM/PDF files and derived building geometry.
+- The navigation graphs are prototype data. Verify route accessibility,
+  stairs/lifts, bridge alignment, distances, and emergency paths in person
+  before operational or safety-critical use.
+
+## Documentation
+
+- [docs/MGEORGE_KIOSK_NAVIGATION.md](docs/MGEORGE_KIOSK_NAVIGATION.md): M. George graph generation, review, route data and phone guidance
+- [docs/RAMANUJAN_DXF_MULTIFLOOR.md](docs/RAMANUJAN_DXF_MULTIFLOOR.md): Ramanujan multi-floor geometry and route data
+- [docs/AWS_DEPLOYMENT.md](docs/AWS_DEPLOYMENT.md): Amplify and ECS deployment preparation and AWS steps
+- [docs/CODEX_HANDOFF_REPORT.md](docs/CODEX_HANDOFF_REPORT.md): CAD-to-3D methodology and source-data caveats
+- [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md): original Phase-I project guide
+- [backend/navigation/README.md](backend/navigation/README.md): Python graph algorithms and manual review process
+- [data/original_sources/README.md](data/original_sources/README.md): inventory of source files
