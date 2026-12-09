@@ -27,7 +27,19 @@ from closures import closures_bp  # noqa: E402  (closed corridors, emergency swi
 
 
 app = Flask(__name__)
-CORS(app)
+# Keep local development convenient while requiring production deployments
+# to name their frontend origin(s) explicitly. Set
+# NAVIKA_CORS_ORIGINS to a comma-separated list, for example:
+# https://main.xxxxx.amplifyapp.com,https://navika.example.edu
+_cors_origins = [
+    origin.strip()
+    for origin in os.environ.get(
+        "NAVIKA_CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
+    if origin.strip()
+]
+CORS(app, resources={r"/api/*": {"origins": _cors_origins}})
 app.register_blueprint(closures_bp)
 
 MAX_HISTORY = 5
@@ -177,4 +189,4 @@ def reset():
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8000))
-    app.run(host="0.0.0.0", port=port, debug=True, use_reloader=False)
+    app.run(host="0.0.0.0", port=port, debug=False, use_reloader=False)
