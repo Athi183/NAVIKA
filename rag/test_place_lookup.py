@@ -52,6 +52,11 @@ class PlaceLookupTests(unittest.TestCase):
         places = self.lookup("Where is AIDS Dept.Library (511)?")
         self.assertEqual([place["place_id"] for place in places], ["rb4_room_511"])
 
+    def test_ramanujan_foss_lab_connects_to_its_route_destination(self):
+        places = self.lookup("How do I get to the FOSS Lab?")
+        self.assertEqual([place["place_id"] for place in places], ["rb3_room_408"])
+        self.assertEqual(places[0]["floor_name"], "Third Floor (Ramanujan)")
+
     def test_unmapped_cidrie_does_not_claim_a_verified_route(self):
         self.assertEqual(self.lookup("Where is CIDRIE?"), [])
 

@@ -20,7 +20,7 @@ SOURCES = [
     (DATA_DIR / "MGeorge_nav" / "site_graph.json", "site", "Outside (campus)")
 ] + [
     (DATA_DIR / "Ramanujan_nav" / f"floor_R{floor}_walkable_graph.json", f"R{floor}", "Ramanujan Block")
-    for floor in (2, 4, 5, 6)
+    for floor in range(7)
 ]
 
 
@@ -92,6 +92,8 @@ def _alias_targets(places):
         "admission office": ["Admission Cell"],
         "admissions office": ["Admission Cell"],
         "main library": ["Tagore Library"],
+        "foss lab": ["Foss Lab (408)"],
+        "free and open source lab": ["Foss Lab (408)"],
         "computer applications": ["Department of Computer Applications"],
         "mca": ["Department of Computer Applications"],
         "cse": ["Div. of CSE & AIDS Department (504)", "Div of CSE & AIDS Department (605)"],
