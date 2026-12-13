@@ -63,7 +63,30 @@ route's own 3D tab uses the same model.
 In the browser, [mgeorgeRoute.js](../frontend/src/services/mgeorgeRoute.js)
 runs Dijkstra. It then straightens the route by line-of-sight checks against
 the exported walkable mask, and turns the result into directions that only
-announce real turns.
+announce real turns. Visitors can choose shortest estimated distance or
+fastest estimated time. Shortest uses the graph's `weight_m`; fastest uses
+walking at 1.2 m/s, stairs at 15 seconds per storey, lift boarding at 15
+seconds per end, and lift travel at 3 seconds per storey. These are planning
+assumptions rather than measured service times. Both modes remain constrained
+by the same graph and its review status.
+
+## Graph versions and validation
+
+`npm run build:navigation-manifest` checks that floor edges point to existing
+nodes, costs are non-negative, destinations point to known nodes, and vertical
+connectors and building links have valid endpoints. It writes
+`frontend/public/data/navigation_manifest.json`, whose `graph_version` is a
+content hash of the M. George, Ramanujan and campus walkable graph inputs.
+`npm run dev` and `npm run build` regenerate it after syncing the Ramanujan
+assets. The report retains the source graph review status and explicitly does
+not certify physical walkability.
+
+Kiosk QR links include the selected route objective and graph version. The
+phone checks the version when it loads; if the graph has changed, it tells the
+visitor that it recalculated the destination route against the current map.
+This protects a newly opened route from silently using an obsolete graph. A
+visitor who is already walking keeps their current route until they choose to
+re-route.
 
 ## Destinations
 
@@ -352,6 +375,9 @@ the visitor's phone:
 - **The link expires 45 minutes** after the QR code was opened on the kiosk
   (`PHONE_LINK_MINUTES` in `mgeorgeRoute.js`). The screen stays awake while
   walking.
+- The QR carries a destination ID, route preference, graph version, options
+  and expiry. It does not embed the graph; the phone needs the site or its
+  cached app and navigation data to load the route.
 - The phone must be able to reach the kiosk's web address. QR links use the
   address the kiosk page was opened on (`phoneBaseUrl`), so **open the kiosk
   at the computer's network address** (for example `http://10.61.168.187:5173`;

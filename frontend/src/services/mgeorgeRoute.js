@@ -84,7 +84,10 @@ async function loadFloors(building, base) {
 }
 
 export async function loadBuilding() {
-  const building = await fetchJson('building.json')
+  const [building, navigationManifest] = await Promise.all([
+    fetchJson('building.json'),
+    fetchJson('navigation_manifest.json', '/data').catch(() => null),
+  ])
   const floors = await loadFloors(building, DATA_BASE)
   // Outdoor campus paths (scripts/build_campus_nav_graph.py); optional.
   const site = await fetchJson('site_graph.json').catch(() => null)
@@ -100,7 +103,7 @@ export async function loadBuilding() {
   // `?terrain=preview` shows them before that.
   const terrainFile = await fetchJson('campus_terrain.json', '/data').catch(() => null)
   const terrain = terrainFile && (terrainFile.ready || new URLSearchParams(window.location.search).get('terrain') === 'preview') ? terrainFile : null
-  return { ...prepareBuilding(building, floors, site, ramanujan ? [ramanujan] : []), massing, osm, terrain }
+  return { ...prepareBuilding(building, floors, site, ramanujan ? [ramanujan] : []), massing, osm, terrain, navigationManifest, graphVersion: navigationManifest?.graph_version ?? null }
 }
 
 /** Ground height in metres above the main entrance at a map point outside; 0 without terrain. */
@@ -172,14 +175,21 @@ export function prepareBuilding(building, floors, site = null, annexes = []) {
   // mode: 'any' (stairs or lifts in use), 'stepFree' (lifts only) or 'evacuate'
   // (stairs only, fire escapes included, never a lift). `blocked` (see
   // applyClosures) leaves out closed corridors, stairs, lifts and walkways.
-  const makeAdjacency = (mode = 'any', blocked = null) => {
+  const makeAdjacency = (mode = 'any', blocked = null, objective = 'shortest') => {
+    const graphCost = (weightM, kind = 'walk', from = null, to = null, measuredDistanceM = weightM) => {
+      if (objective !== 'fastest') return weightM
+      if (kind === 'stairs' || kind === 'fire_stairs') return STAIR_SECONDS_PER_FLOOR * Math.max(1, Math.abs(levelOf(to) - levelOf(from)))
+      if (kind === 'lift_board') return LIFT_WAIT_SECONDS / 2
+      if (kind === 'lift') return LIFT_SECONDS_PER_FLOOR * Math.max(1, Math.abs(levelOf(to) - levelOf(from)))
+      return measuredDistanceM / WALK_SPEED_MPS
+    }
     const adjacency = new Map([...nodes.keys()].map((id) => [id, []]))
     for (const floor of outside ? [...prepared, outside] : prepared) {
       for (const edge of floor.graph.edges) {
-        if (!blocked?.edge(floor.floor_number, edge.from, edge.to)) link(adjacency, edge.from, edge.to, edge.weight_m)
+        if (!blocked?.edge(floor.floor_number, edge.from, edge.to)) link(adjacency, edge.from, edge.to, graphCost(edge.weight_m))
       }
     }
-    for (const item of links) if (!blocked?.link(item)) link(adjacency, item.from, item.to, item.weight)
+    for (const item of links) if (!blocked?.link(item)) link(adjacency, item.from, item.to, graphCost(item.weight, item.kind, null, null, item.length_m ?? item.weight))
     for (const edge of verticalEdges) {
       const shaft = shafts.get(edge.shaft)
       if (!shaft || blocked?.shaft(edge.shaft)) continue
@@ -187,7 +197,7 @@ export function prepareBuilding(building, floors, site = null, annexes = []) {
         ? shaft.kind !== 'lift'
         // Fire escape stairs are not for everyday routes; stairs are skipped for step-free routes.
         : shaft.routable && (mode !== 'stepFree' || shaft.kind === 'lift')
-      if (usable) link(adjacency, edge.from, edge.to, edge.weight_m)
+      if (usable) link(adjacency, edge.from, edge.to, graphCost(edge.weight_m, edge.kind, nodes.get(edge.from)?.floor, nodes.get(edge.to)?.floor))
     }
     return adjacency
   }
@@ -544,8 +554,11 @@ export function siteStart(model, xy) {
  * Route from `start` ({ node, xy, approach_xy, opening }: the kiosk, or a
  * position from siteStart) to `destination`, as legs, transitions and steps.
  */
-export function routeFrom(model, start, destination, { stepFree = false, evacuate = false } = {}) {
-  const adjacency = evacuate ? model.evacuationAdjacency : stepFree ? model.stepFreeAdjacency : model.adjacency
+export function routeFrom(model, start, destination, { stepFree = false, evacuate = false, objective = 'shortest' } = {}) {
+  const mode = evacuate ? 'evacuate' : stepFree ? 'stepFree' : 'any'
+  const adjacency = model.buildAdjacency
+    ? model.buildAdjacency(mode, null, objective)
+    : evacuate ? model.evacuationAdjacency : stepFree ? model.stepFreeAdjacency : model.adjacency
   const result = dijkstra(adjacency, start.node, destination.node)
   if (!result) return null
   const { legs: nodeLegs, transitions } = splitByFloor(model, result.path)
@@ -590,6 +603,8 @@ export function routeFrom(model, start, destination, { stepFree = false, evacuat
   const distanceM = legs.reduce((sum, leg) => sum + leg.distanceM, 0) + transitions.reduce((sum, t) => sum + (t.lengthM ?? 0), 0)
   return {
     algorithm: 'dijkstra',
+    objective,
+    objectiveCost: result.cost,
     stepFree,
     evacuate,
     legs,
@@ -679,6 +694,7 @@ export function applyClosures(model, closures = []) {
     base,
     closures: kept,
     closedPlaces,
+    buildAdjacency: (mode, _ignored, objective) => base.buildAdjacency(mode, blocked, objective),
     adjacency: base.buildAdjacency('any', blocked),
     stepFreeAdjacency: base.buildAdjacency('stepFree', blocked),
     evacuationAdjacency: base.buildAdjacency('evacuate', blocked),
@@ -867,13 +883,15 @@ export function phoneBaseUrl(origin = window.location.origin, configured = impor
   return local && configured ? configured : origin
 }
 
-export function phoneRouteUrl(destination, { stepFree = false, evacuate = false, now = Date.now() } = {}) {
+export function phoneRouteUrl(destination, { stepFree = false, evacuate = false, objective = 'shortest', graphVersion = null, now = Date.now() } = {}) {
   const base = phoneBaseUrl()
   const url = new URL(PHONE_ROUTE_PATH, base)
   url.search = new URLSearchParams({
     to: destination.id,
     ...(stepFree ? { lifts: '1' } : {}),
     ...(evacuate ? { exit: '1' } : {}),
+    ...(objective === 'fastest' && !evacuate ? { objective: 'fastest' } : {}),
+    ...(graphVersion ? { graph: graphVersion } : {}),
     until: String(Math.floor(now / 1000) + PHONE_LINK_MINUTES * 60),
   }).toString()
   return url.toString()
@@ -885,5 +903,12 @@ export function readPhoneLink(search) {
   const to = params.get('to')
   const until = Number(params.get('until'))
   if (!to || !Number.isFinite(until) || until <= 0) return null
-  return { to, stepFree: params.get('lifts') === '1', evacuate: params.get('exit') === '1', expiresAt: until * 1000 }
+  return {
+    to,
+    stepFree: params.get('lifts') === '1',
+    evacuate: params.get('exit') === '1',
+    objective: params.get('objective') === 'fastest' ? 'fastest' : 'shortest',
+    graphVersion: params.get('graph') || null,
+    expiresAt: until * 1000,
+  }
 }

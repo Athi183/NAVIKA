@@ -7,6 +7,7 @@ const DETAILED_RAMANUJAN_FLOORS = ['FG', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6']
 
 const NAV_DATA = [
   '/data/MGeorge_nav/building.json',
+  '/data/navigation_manifest.json',
   '/data/MGeorge_nav/site_graph.json',
   ...FLOOR_KEYS.flatMap((floor) => [
     `/data/MGeorge_nav/floor_${floor}_walkable_graph.json`,
@@ -91,6 +92,22 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME)
+    const isNavigationGraph = url.pathname === '/data/navigation_manifest.json'
+      || /\/(?:building|site_graph)\.json$/.test(url.pathname)
+      || /\/floor_[^/]+_walkable_graph\.json$/.test(url.pathname)
+    if (isNavigationGraph) {
+      try {
+        const response = await fetch(request)
+        if (response.ok) {
+          await cache.put(request, response.clone())
+          return response
+        }
+      } catch {
+        // Use the last installed navigation snapshot when the device is offline.
+      }
+      return (await cache.match(request)) || Response.error()
+    }
+
     const cached = await cache.match(request)
     if (cached) {
       event.waitUntil(fetch(request).then((response) => {

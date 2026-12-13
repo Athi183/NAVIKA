@@ -196,8 +196,8 @@ export default function PhoneRoute() {
       return { route: out?.route ?? null, destination: out?.exit ?? null, unmapped: Boolean(out?.unmapped), avoided: [] }
     }
     if (!chosen) return null
-    const found = routeFrom(model, from, chosen, { stepFree: link.stepFree })
-    return { route: found, destination: chosen, avoided: found ? closuresAvoided(model, from, chosen, { stepFree: link.stepFree }) : [] }
+    const found = routeFrom(model, from, chosen, { stepFree: link.stepFree, objective: link.objective })
+    return { route: found, destination: chosen, avoided: found ? closuresAvoided(model, from, chosen, { stepFree: link.stepFree, objective: link.objective }) : [] }
   }, [model, chosen, link, start, evacuating])
   const route = plan?.route ?? null
   const destination = plan?.destination ?? chosen
@@ -269,6 +269,7 @@ export default function PhoneRoute() {
   // Off the path: stop following and frame both the step and the visitor, so they can see the way back.
   const scene = offRoute ? { ...stepView, follow: null, focus: routeBounds([...stepView.follow.map((point) => point.xy), gpsDot.xy], 20, 8) } : stepView
   const minutesLeft = Math.max(1, Math.ceil((link.expiresAt - now) / 60_000))
+  const graphChanged = Boolean(link.graphVersion && model.graphVersion && link.graphVersion !== model.graphVersion)
   const step = walking ? route.steps[stepIndex] : null
   const lastStep = walking && stepIndex === route.steps.length - 1
   const stop = () => {
@@ -282,12 +283,18 @@ export default function PhoneRoute() {
       {evacuating && <p className="flex items-center gap-2 text-base font-black text-green-800"><DoorOpen className="h-5 w-5" />Nearest exit · stairs only, no lifts</p>}
       <p className="text-sm text-slate-500">From <span className="font-semibold text-slate-700">{start ? 'where you re-routed' : 'Reception kiosk, M. George Block'}</span></p>
       <h1 className="text-2xl font-black leading-tight">{destination.name}</h1>
+      {graphChanged && <p role="status" className="rounded-lg bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-900">The QR graph version differs from the map loaded on this device. This preview was recalculated using the loaded map; confirm the map is up to date before following it.</p>}
       <p className="flex flex-wrap items-center gap-x-3 text-base text-slate-600">
         <span>{destination.floorName}</span>
         <span className="flex items-center gap-1"><Footprints className="h-4 w-4" />{Math.round(route.distanceM)} m</span>
         <span className="flex items-center gap-1"><Clock className="h-4 w-4" />{formatDuration(route.durationS)}</span>
+        <span>{link.objective === 'fastest' ? 'Fastest estimate' : 'Shortest distance'}</span>
       </p>
     </header>
+
+    {model.navigationManifest?.review_status !== 'verified' && <p role="note" className="mx-4 mt-3 rounded-xl border-2 border-amber-700 bg-amber-50 p-3 text-sm font-semibold leading-5 text-amber-950">
+      Preview route: the campus graph is generated from plans and still requires on-site verification. Confirm the path with campus signs or reception.
+    </p>}
 
     <section className="h-[46vh] min-h-[300px] border-b-[3px] border-ink-900">
       <MGeorgeBuilding3D key={offRoute ? 'off-route' : 'on-route'} model={model} floors={scene.floors} labelFloors={walking ? scene.floors : destination.floor === SITE ? [] : [destination.floor]} route={route}
