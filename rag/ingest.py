@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import csv
+import os
 import pickle
 import re
 import tempfile

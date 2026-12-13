@@ -120,6 +120,9 @@ def format_place_context(places: list[dict]) -> str:
         if place["place_id"] == "nearest-toilet":
             facts.append("A washroom request can be routed to the nearest toilet selected by the kiosk navigation system.")
             continue
+        if place.get("floor_key") == "site":
+            facts.append(f"{place['name']} is marked as an outdoor campus destination in the campus navigation map.")
+            continue
         facts.append(
             f"{place['name']} is on the {place['floor_name']} of {place['building']}"
             + (", the same floor as the kiosk." if place["building"] == "M. George Block" and place["floor_key"] == "1" else ".")
