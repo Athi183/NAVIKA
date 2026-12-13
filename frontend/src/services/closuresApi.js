@@ -3,12 +3,14 @@
 // reads the static /data/closures.json instead (normally empty).
 
 const baseUrl = import.meta.env.VITE_API_BASE_URL || ''
+const sameOriginApi = import.meta.env.VITE_API_SAME_ORIGIN === 'true'
 const EMPTY = { emergency: null, closures: [], updated_at: null, source: 'none' }
 const STAFF_KEY_STORE = 'navika-staff-key'
 
 /** The current closures: from the backend, else the static file, else none. */
 export async function fetchClosures() {
-  for (const [url, source] of [[baseUrl && `${baseUrl}/api/closures`, 'backend'], ['/data/closures.json', 'file']]) {
+  const backendUrl = (baseUrl || sameOriginApi) ? `${baseUrl}/api/closures` : null
+  for (const [url, source] of [[backendUrl, 'backend'], ['/data/closures.json', 'file']]) {
     if (!url) continue
     try {
       const response = await fetch(url, { cache: 'no-store' })
@@ -24,7 +26,7 @@ export async function fetchClosures() {
 
 /** Saves `{ closures, emergency }` with the staff key; returns the saved state or throws with the server's reason. */
 export async function saveClosures(state, staffKey) {
-  if (!baseUrl) throw new Error('No backend is set (VITE_API_BASE_URL), so closures cannot be saved.')
+  if (!baseUrl && !sameOriginApi) throw new Error('No backend is set (VITE_API_BASE_URL), so closures cannot be saved.')
   const response = await fetch(`${baseUrl}/api/closures`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Staff-Key': staffKey },
@@ -35,7 +37,7 @@ export async function saveClosures(state, staffKey) {
   return body
 }
 
-export const canSaveClosures = Boolean(baseUrl)
+export const canSaveClosures = Boolean(baseUrl || sameOriginApi)
 
 // The staff key stays only for this browser tab.
 export function rememberedStaffKey() {

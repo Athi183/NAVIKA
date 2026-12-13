@@ -8,7 +8,8 @@ import { demoRoute } from '../data/demoMap'
 // flag to turn on real chat would also silently break the working
 // navigation demo by pointing it at endpoints that don't exist.
 const baseUrl = import.meta.env.VITE_API_BASE_URL || ''
-const demoMode = !baseUrl || import.meta.env.VITE_ENABLE_CHAT_DEMO_MODE === 'true'
+const sameOriginApi = import.meta.env.VITE_API_SAME_ORIGIN === 'true'
+const demoMode = (!baseUrl && !sameOriginApi) || import.meta.env.VITE_ENABLE_CHAT_DEMO_MODE === 'true'
 
 const SESSION_STORAGE_KEY = 'navika-chat-session-id'
 
