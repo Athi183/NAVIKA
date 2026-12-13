@@ -4,9 +4,12 @@ import argparse
 import asyncio
 import json
 import csv
+import os
 import pickle
 import re
+import shutil
 import time
+import uuid
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
@@ -50,21 +53,12 @@ except ImportError:
 
 START_URL = "https://mgmits.ac.in/"
 
-# This is a safety ceiling, not the expected page count -- it exists so a
-# crawl can never run away indefinitely, not as a substitute for actually
-# discovering the site's pages. The previous value (30, then 100 on the
-# last real run) was well below the site's real size: the sitemap alone
-# lists 458 URLs, and the last run's own crawl_report.json recorded
-# "queue_remaining_at_limit": 869 -- 869 already-discovered pages that were
-# never even attempted, with zero failures among the 100 that were (so the
-# gap was the cap, not broken discovery or extraction). 600 covers the
-# known sitemap plus real headroom for link-discovered pages beyond it,
-# while still excluding runaway recursive discovery (DXF-era testing saw
-# individual per-student "congratulations on placement" pages multiplying
-# indefinitely) from consuming the whole budget, since priority_terms
-# sorting below puts departments/faculty/admissions/placements/academics
-# first regardless of where the cap eventually lands.
-MAX_PAGES = 600
+# This is a safety ceiling, not an assumption that all discovered URLs are
+# useful. The sitemap lists hundreds of pages, and the last 600-page crawl
+# still had 1,000 URLs waiting. Raise the cap while keeping it bounded against
+# runaway post/news discovery; priority terms sort academic, department,
+# faculty, admissions, and placement pages first.
+MAX_PAGES = 1600
 REQUEST_TIMEOUT = 20
 REQUEST_DELAY_SECONDS = 0.15
 
@@ -72,8 +66,7 @@ BASE_DIR = Path(__file__).resolve().parent
 CRAWL_REPORT_FILE = BASE_DIR / "crawl_report.json"
 CACHE_FILE = BASE_DIR / "crawl_cache.pkl"
 VECTORSTORE_DIR = BASE_DIR / "vectorstore"
-CACHE_FILE = Path("crawl_cache.pkl")          # raw crawled documents
-VECTORSTORE_DIR = "vectorstore"
+OFFICIAL_SITE_DATASET = BASE_DIR / "data" / "official_site_corpus.jsonl"
 SPATIAL_CSV_DIR = Path(__file__).resolve().parent / "data/spatial/ramanujan_block"
 
 CHUNK_SIZE = 800
@@ -713,7 +706,7 @@ def load_spatial_documents(csv_dir=SPATIAL_CSV_DIR):
 
 # ==========================================
 
-async def crawl_website_async(start_url, max_pages=MAX_PAGES):
+async def crawl_website_async(start_url, max_pages=MAX_PAGES, use_crawl4ai=True):
     """Crawl MITS with Crawl4AI, preserving the existing extraction pipeline."""
     start_url = normalize_url(start_url) or start_url
     sitemap_urls = discover_sitemap_urls(start_url)
@@ -746,12 +739,27 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES):
         "pages": [],
         "max_pages": max_pages,
         "queue_remaining_at_limit": 0,
-        "crawler": "Crawl4AI with Requests fallback" if CRAWL4AI_AVAILABLE else "Requests fallback (Crawl4AI not installed)",
+        "crawler": (
+            "Crawl4AI with Requests fallback"
+            if CRAWL4AI_AVAILABLE and use_crawl4ai
+            else "Requests fallback (selected)"
+        ),
         "crawl4ai_failures": [],
     }
 
-    browser_config = BrowserConfig(headless=True, verbose=False) if CRAWL4AI_AVAILABLE else None
-    crawler_context = AsyncWebCrawler(config=browser_config) if CRAWL4AI_AVAILABLE else None
+    use_browser_crawler = CRAWL4AI_AVAILABLE and use_crawl4ai
+    browser_config = BrowserConfig(headless=True, verbose=False) if use_browser_crawler else None
+    crawler_context = None
+    if use_browser_crawler:
+        try:
+            crawler_context = AsyncWebCrawler(config=browser_config)
+        except Exception as exc:
+            report["crawl4ai_failures"].append({
+                "url": start_url,
+                "error": f"Crawler initialization failed; using Requests fallback: {exc}",
+            })
+            report["crawler"] = "Requests fallback (Crawl4AI initialization failed)"
+            print(f"Crawl4AI initialization failed; continuing with Requests: {exc}")
 
     async def process_queue(crawler):
         while queue and len(visited) < max_pages:
@@ -880,8 +888,17 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES):
                 await asyncio.sleep(REQUEST_DELAY_SECONDS)
 
     if crawler_context is not None:
-        async with crawler_context as crawler:
-            await process_queue(crawler)
+        try:
+            async with crawler_context as crawler:
+                await process_queue(crawler)
+        except Exception as exc:
+            report["crawl4ai_failures"].append({
+                "url": start_url,
+                "error": f"Crawler startup failed; continuing with Requests fallback: {exc}",
+            })
+            report["crawler"] = "Requests fallback (Crawl4AI startup failed)"
+            print(f"Crawl4AI startup failed; continuing with Requests: {exc}")
+            await process_queue(None)
     else:
         await process_queue(None)
 
@@ -906,9 +923,116 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES):
     return documents, report
 
 
-def crawl_website(start_url, max_pages=MAX_PAGES):
+def crawl_website(start_url, max_pages=MAX_PAGES, use_crawl4ai=True):
     """Synchronous wrapper used by main(); keeps the existing call signature."""
-    return asyncio.run(crawl_website_async(start_url, max_pages=max_pages))
+    return asyncio.run(crawl_website_async(
+        start_url, max_pages=max_pages, use_crawl4ai=use_crawl4ai,
+    ))
+
+
+def save_official_site_dataset(documents):
+    """Save source text with its URL and extraction metadata as JSONL."""
+    OFFICIAL_SITE_DATASET.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = OFFICIAL_SITE_DATASET.with_name(
+        f".{OFFICIAL_SITE_DATASET.name}.{uuid.uuid4().hex}.tmp"
+    )
+    with temporary_path.open("w", encoding="utf-8", newline="\n") as dataset:
+        for document in documents:
+            dataset.write(json.dumps({
+                "text": document.page_content,
+                "metadata": document.metadata,
+            }, ensure_ascii=False, default=str) + "\n")
+    os.replace(temporary_path, OFFICIAL_SITE_DATASET)
+    print(f"Official-site dataset saved to: {OFFICIAL_SITE_DATASET}")
+
+
+def load_official_site_dataset():
+    """Load the versioned JSONL corpus while preserving source metadata."""
+    documents = []
+    with OFFICIAL_SITE_DATASET.open("r", encoding="utf-8") as dataset:
+        for line_number, line in enumerate(dataset, start=1):
+            if not line.strip():
+                continue
+            record = json.loads(line)
+            if not isinstance(record.get("text"), str) or not record["text"].strip():
+                raise ValueError(f"Invalid official-site corpus record at line {line_number}")
+            metadata = record.get("metadata") or {}
+            if not isinstance(metadata, dict):
+                raise ValueError(f"Invalid metadata in official-site corpus line {line_number}")
+            documents.append(Document(page_content=record["text"], metadata=metadata))
+    return documents
+
+
+def save_vectorstore_atomically(vectorstore, expected_vectors):
+    """Validate a staged FAISS index, then swap it in with rollback support."""
+    staging = BASE_DIR / f".vectorstore-staging-{uuid.uuid4().hex}"
+    backup = BASE_DIR / ".vectorstore-backup"
+    try:
+        vectorstore.save_local(str(staging))
+        if not (staging / "index.faiss").is_file() or not (staging / "index.pkl").is_file():
+            raise RuntimeError("FAISS did not write both index files")
+        validated = FAISS.load_local(
+            str(staging),
+            vectorstore.embedding_function,
+            allow_dangerous_deserialization=True,
+        )
+        if validated.index.ntotal != expected_vectors:
+            raise RuntimeError(
+                f"Staged FAISS index contains {validated.index.ntotal} vectors; expected {expected_vectors}"
+            )
+
+        if backup.exists():
+            shutil.rmtree(backup)
+        had_previous = VECTORSTORE_DIR.exists()
+        if had_previous:
+            os.replace(VECTORSTORE_DIR, backup)
+        try:
+            os.replace(staging, VECTORSTORE_DIR)
+        except Exception:
+            if had_previous and backup.exists() and not VECTORSTORE_DIR.exists():
+                os.replace(backup, VECTORSTORE_DIR)
+            raise
+        if backup.exists():
+            shutil.rmtree(backup)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+
+
+def retry_skipped_pdf_extractions(documents, crawl_report):
+    """Retry PDF URLs skipped only because pypdf was unavailable earlier."""
+    skipped = [
+        item for item in crawl_report.get("empty_pages", [])
+        if "pypdf is unavailable" in item.get("reason", "")
+    ]
+    if not skipped:
+        print("No skipped PDF extractions to retry.")
+        return
+
+    remaining = []
+    recovered = 0
+    for item in skipped:
+        url = item.get("url")
+        try:
+            response = fetch_response(url)
+            final_url = normalize_url(response.url) or url
+            document = extract_pdf_document(response, final_url)
+            if document:
+                documents.append(document)
+                recovered += 1
+            else:
+                remaining.append({**item, "reason": "PDF contains no extractable text"})
+        except requests.RequestException as exc:
+            remaining.append({**item, "reason": f"PDF retry failed: {exc}"})
+
+    crawl_report["empty_pages"] = [
+        item for item in crawl_report.get("empty_pages", []) if item not in skipped
+    ] + remaining
+    crawl_report["pdfs_extracted"] = crawl_report.get("pdfs_extracted", 0) + recovered
+    crawl_report["pdf_retry_attempts"] = crawl_report.get("pdf_retry_attempts", 0) + len(skipped)
+    crawl_report["pdfs_recovered_on_retry"] = crawl_report.get("pdfs_recovered_on_retry", 0) + recovered
+    crawl_report["documents_created"] = len(documents)
+    print(f"Recovered {recovered}/{len(skipped)} previously skipped PDF documents.")
 
 # ==========================================
 # MAIN
@@ -919,16 +1043,43 @@ def main():
     parser.add_argument("--recrawl", action="store_true", help="Fetch fresh website content instead of using the saved crawl cache.")
     parser.add_argument("--max-pages", type=int, default=MAX_PAGES, help=f"Maximum same-domain pages to visit (default: {MAX_PAGES}).")
     parser.add_argument("--no-cache", action="store_true", help="Ignore the cached crawl and fetch the website again.")
+    parser.add_argument("--requests-only", action="store_true", help="Skip browser rendering and use the faster Requests crawler.")
+    parser.add_argument("--retry-skipped-pdfs", action="store_true", help="Retry PDFs recorded as skipped due to missing pypdf, without recrawling the site.")
     args = parser.parse_args()
 
     if args.max_pages < 1:
         parser.error("--max-pages must be at least 1")
 
-    if CACHE_FILE.exists() and not args.recrawl and not args.no_cache:
-        print(f"Loading cached website crawl from {CACHE_FILE}. Use --recrawl to refresh it.")
+    if args.recrawl or args.no_cache:
+        print("Starting full website crawl (sitemap + internal links)...")
+        documents, crawl_report = crawl_website(
+            START_URL,
+            max_pages=args.max_pages,
+            use_crawl4ai=not args.requests_only,
+        )
+        if len(documents) < 50:
+            raise RuntimeError(
+                f"The official-site crawl returned only {len(documents)} documents; "
+                "leaving the previous cache and index unchanged."
+            )
+        attempted = crawl_report.get("pages_attempted", 0)
+        fetched = crawl_report.get("pages_fetched", 0)
+        if attempted >= 100 and fetched / attempted < 0.7:
+            raise RuntimeError(
+                f"Only {fetched}/{attempted} pages were fetched; leaving the previous corpus and index unchanged."
+            )
+    elif OFFICIAL_SITE_DATASET.is_file():
+        print(f"Loading versioned official-site corpus from {OFFICIAL_SITE_DATASET}.")
+        documents = load_official_site_dataset()
+        crawl_report = (
+            json.loads(CRAWL_REPORT_FILE.read_text(encoding="utf-8"))
+            if CRAWL_REPORT_FILE.is_file()
+            else {"note": "Loaded the versioned JSONL corpus; crawl report is unavailable."}
+        )
+    elif CACHE_FILE.is_file():
+        print(f"Loading legacy crawl cache from {CACHE_FILE}.")
         with CACHE_FILE.open("rb") as cache_file:
             cached = pickle.load(cache_file)
-        # Support both the current document-only cache and the newer cache envelope.
         if isinstance(cached, dict) and "documents" in cached:
             documents = cached["documents"]
             crawl_report = cached.get("report", {"note": "Loaded legacy cache without a crawl report."})
@@ -936,21 +1087,23 @@ def main():
             documents = cached
             crawl_report = {"note": "Loaded legacy cache; page coverage cannot be verified from this cache."}
     else:
-        print("Starting full website crawl (sitemap + internal links)...")
-        documents, crawl_report = crawl_website(START_URL, max_pages=args.max_pages)
-        with CACHE_FILE.open("wb") as cache_file:
-            pickle.dump({"documents": documents, "report": crawl_report}, cache_file)
-        print(f"Cached {len(documents)} website documents to {CACHE_FILE}.")
+        raise FileNotFoundError(
+            "No official-site JSONL corpus or legacy crawl cache is available. Run with --recrawl to create one."
+        )
 
-    with CRAWL_REPORT_FILE.open("w", encoding="utf-8") as report_file:
-        json.dump(crawl_report, report_file, indent=2, ensure_ascii=False)
-    spatial_documents = load_spatial_documents()
-    documents.extend(spatial_documents)
-    print(f"Added {len(spatial_documents)} spatial CSV documents from {SPATIAL_CSV_DIR}")
+    if not documents:
+        raise RuntimeError(
+            "No official-site documents are available; refusing to rebuild the RAG index from auxiliary data alone."
+        )
+
+    if args.retry_skipped_pdfs:
+        retry_skipped_pdf_extractions(documents, crawl_report)
+
+    website_documents = list(documents)
 
     print("\n================================")
-    print("Crawling completed")
-    print("Pages found:", len(documents))
+    print("Official-site corpus loaded")
+    print("Website documents found:", len(documents))
     print("================================")
 
     print("\nWebsite crawl summary:")
@@ -966,10 +1119,10 @@ def main():
     # Preserve the project's existing spatial and curated college knowledge.
     spatial_documents = load_spatial_documents()
     print(f"Spatial documents loaded: {len(spatial_documents)}")
-    documents.extend(spatial_documents)
-
     college_facts_documents = load_college_facts_documents()
     print(f"College-facts documents loaded: {len(college_facts_documents)}")
+    documents = list(website_documents)
+    documents.extend(spatial_documents)
     documents.extend(college_facts_documents)
     print(f"Total knowledge documents: {len(documents)}")
 
@@ -980,11 +1133,21 @@ def main():
     )
     chunks = splitter.split_documents(documents)
     print(f"Text chunks created: {len(chunks)}")
+    if len(chunks) < 500:
+        raise RuntimeError(
+            f"Only {len(chunks)} RAG chunks were produced; refusing to replace the existing index."
+        )
 
     print("Creating embeddings...")
     embeddings = HuggingFaceEmbeddings(model_name=EMBEDDING_MODEL)
     vectorstore = FAISS.from_documents(chunks, embeddings)
-    vectorstore.save_local(str(VECTORSTORE_DIR))
+    save_vectorstore_atomically(vectorstore, expected_vectors=len(chunks))
+    save_official_site_dataset(website_documents)
+    with CACHE_FILE.open("wb") as cache_file:
+        pickle.dump({"documents": website_documents, "report": crawl_report}, cache_file)
+    report_temporary = CRAWL_REPORT_FILE.with_suffix(".json.tmp")
+    report_temporary.write_text(json.dumps(crawl_report, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(report_temporary, CRAWL_REPORT_FILE)
     print(f"NAVIKA knowledge base saved to: {VECTORSTORE_DIR}")
 
     if crawl_report.get("queue_remaining_at_limit", 0):

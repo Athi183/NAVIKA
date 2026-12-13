@@ -161,8 +161,22 @@ real-world directions.
    write an answer.
 5. The frontend displays the answer and any matched place cards or routes.
 
-The FAISS index is a generated artifact at `rag/vectorstore/`, ignored by Git.
-It must be built or securely supplied before full RAG answers are available.
+The source corpus is versioned as JSONL at
+`rag/data/official_site_corpus.jsonl`; each record keeps its source URL and
+extraction metadata. The matching FAISS files are committed at
+`rag/vectorstore/` so local and deployed app builds use the same index as the
+versioned corpus. `python rag/ingest.py --recrawl` refreshes both. Ingestion
+stages and validates the replacement index before swapping it in, and leaves
+the previous corpus, report, and index in place if a crawl or index build
+fails. The legacy pickle cache remains as a migration/fallback source.
+
+The `Refresh official MITS RAG data` GitHub Actions workflow checks MITS
+sitemap changes daily, refreshes only when the sitemap fingerprint changes,
+and performs a forced full audit monthly. It can also be run manually. A
+successful run commits the refreshed JSONL, crawl report, sitemap state, and
+matching FAISS index. The crawl is bounded at 1,600 pages; the report records
+failed, empty, and still-queued URLs. Both cache and index paths are anchored
+to `rag/`, so local commands work from the repository root.
 The SQLite file at `rag/data/spatial/navika_places.db` is a generated local
 catalog for place lookup, not a hosted PostgreSQL database. Rebuild it after
 changing place/navigation data. There is no PostgreSQL service in this project.
