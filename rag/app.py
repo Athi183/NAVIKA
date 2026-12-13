@@ -13,7 +13,8 @@ from dotenv import load_dotenv
 
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_community.vectorstores import FAISS
-from langchain_groq import ChatGroq
+
+import sys
 
 try:
     from .spatial_lookup import spatial_context_for_question
@@ -28,6 +29,16 @@ except ImportError:
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
 load_dotenv(Path(__file__).resolve().parent / ".env")
+
+if os.environ.get("NAVIKA_OFFLINE_MODE", "false").strip().lower() in {"1", "true", "yes", "on"}:
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+
+INTERACTION_DIR = str(Path(__file__).resolve().parent.parent / "interaction")
+if INTERACTION_DIR not in sys.path:
+    sys.path.insert(0, INTERACTION_DIR)
+from chat_model import create_chat_model, provider_readiness
+from index_manager import resolve_active_index
 
 # Malayalam occupies one distinct Unicode block (U+0D00-U+0D7F), so
 # script-based detection is fully reliable with no language-ID model.
@@ -60,7 +71,11 @@ def detect_language(text):
 # the importing script is run from.
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-VECTORSTORE_PATH = os.path.join(BASE_DIR, "vectorstore")
+EXPLICIT_VECTORSTORE_PATH = os.environ.get("NAVIKA_VECTORSTORE_DIR")
+ACTIVE_INDEX_POINTER = Path(os.environ.get("NAVIKA_ACTIVE_INDEX_FILE", Path(BASE_DIR) / "active_index.json")).expanduser().resolve()
+VECTORSTORE_PATH = os.path.abspath(os.path.expanduser(
+    EXPLICIT_VECTORSTORE_PATH or os.path.join(BASE_DIR, "vectorstore")
+))
 
 # ==========================================
 # Load embeddings
@@ -69,22 +84,33 @@ VECTORSTORE_PATH = os.path.join(BASE_DIR, "vectorstore")
 # vectors, and a mismatched model would silently return garbage nearest
 # neighbors instead of erroring.
 
-embeddings = HuggingFaceEmbeddings(
-    model_name="BAAI/bge-small-en-v1.5"
-)
+EMBEDDING_MODEL = os.environ.get("NAVIKA_EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
+OFFLINE_MODE = os.environ.get("NAVIKA_OFFLINE_MODE", "false").strip().lower() in {"1", "true", "yes", "on"}
 
-# ==========================================
-# Load FAISS database
-# ==========================================
-
-vectorstore = FAISS.load_local(
-    VECTORSTORE_PATH,
-    embeddings,
-    allow_dangerous_deserialization=True
-)
-# ==========================================
-# Create retriever
-# ==========================================
+# A missing or incompatible index should make RAG unready, not prevent the
+# Flask process from starting and serving its liveness endpoint.
+embeddings = None
+vectorstore = None
+retriever = None
+RAG_LOAD_ERROR = None
+ACTIVE_INDEX_MANIFEST = None
+try:
+    active_path, ACTIVE_INDEX_MANIFEST = resolve_active_index(Path(BASE_DIR), EXPLICIT_VECTORSTORE_PATH, ACTIVE_INDEX_POINTER)
+    VECTORSTORE_PATH = str(active_path)
+    if ACTIVE_INDEX_MANIFEST and ACTIVE_INDEX_MANIFEST.get("embedding_model") != EMBEDDING_MODEL:
+        raise ValueError("Active FAISS release uses a different embedding model than this runtime.")
+    embeddings = HuggingFaceEmbeddings(
+        model_name=EMBEDDING_MODEL,
+        model_kwargs={"local_files_only": True} if OFFLINE_MODE else {},
+    )
+    vectorstore = FAISS.load_local(
+        VECTORSTORE_PATH,
+        embeddings,
+        allow_dangerous_deserialization=True,
+    )
+    retriever = vectorstore.as_retriever(search_kwargs={"k": 8})
+except Exception as error:
+    RAG_LOAD_ERROR = error
 # bge-small-en-v1.5 ranks correct chunks far higher than the previous
 # all-MiniLM-L6-v2 (e.g. a principal lookup went from rank ~12 to rank 0),
 # so k can stay modest. Keeping k small also matters for a completely
@@ -94,9 +120,6 @@ vectorstore = FAISS.load_local(
 # after repeated recrawls/rebuilds and manual testing. A larger k inflates
 # the prompt side of every single request against both budgets.
 
-retriever = vectorstore.as_retriever(
-    search_kwargs={"k": 8}
-)
 
 # A handful of facts on this site are real but structurally hard for
 # similarity search to surface no matter the embedding model or k — see
@@ -434,7 +457,7 @@ def augment_documents_for(question):
 # three models -- re-verified qwen specifically with 3 consecutive
 # real-sized calls (not just a single ping, which previously gave a false
 # "it's fine" reading) before reverting back to it as the normal choice.
-llm = ChatGroq(
+llm = create_chat_model(
     model="qwen/qwen3.8-27b",
     temperature=0,
     max_tokens=900,
@@ -548,6 +571,9 @@ CONVERSATIONAL_INTENTS = {
 
 
 def ask_question(question, history=None, intent=None, places=None):
+
+    if vectorstore is None or retriever is None:
+        raise RuntimeError("RAG index is not ready. Build or restore a valid knowledge base.") from RAG_LOAD_ERROR
 
     language = detect_language(question)
 
@@ -803,6 +829,28 @@ Answer:
 """
 
     return _invoke_with_fallback_retry(prompt)
+
+
+def readiness_status():
+    provider = provider_readiness()
+    checks = {
+        "embeddings_loaded": embeddings is not None,
+        "faiss_index_loaded": vectorstore is not None,
+        "retriever_loaded": retriever is not None,
+        "llm_configured": bool(provider.get("configured")),
+    }
+    if provider.get("provider") == "ollama":
+        checks["local_llm_connected"] = bool(provider.get("connected"))
+        checks["local_llm_model_available"] = bool(provider.get("model_available"))
+    return {
+        "ready": all(checks.values()),
+        "checks": checks,
+        "provider": provider,
+        "index_path": VECTORSTORE_PATH,
+        "active_build_id": ACTIVE_INDEX_MANIFEST.get("build_id") if ACTIVE_INDEX_MANIFEST else None,
+        "embedding_model": EMBEDDING_MODEL,
+        "load_error": type(RAG_LOAD_ERROR).__name__ if RAG_LOAD_ERROR else None,
+    }
 
 
 # gpt-oss-120b (a reasoning model) has been observed to flip-flop on the

@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sqlite3
+import tempfile
 from pathlib import Path
 
 
@@ -19,7 +21,7 @@ SOURCES = [
     (DATA_DIR / "MGeorge_nav" / "site_graph.json", "site", "Outside (campus)")
 ] + [
     (DATA_DIR / "Ramanujan_nav" / f"floor_R{floor}_walkable_graph.json", f"R{floor}", "Ramanujan Block")
-    for floor in (2, 4, 5, 6)
+    for floor in range(7)
 ]
 
 
@@ -109,10 +111,12 @@ def _alias_targets(places):
 def build_place_index(database_path: Path = DATABASE_PATH) -> int:
     places = _read_places()
     database_path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(database_path) as connection:
-        connection.executescript("""
-            DROP TABLE IF EXISTS aliases;
-            DROP TABLE IF EXISTS places;
+    fd, temporary_name = tempfile.mkstemp(prefix=f".{database_path.name}.", suffix=".tmp", dir=database_path.parent)
+    os.close(fd)
+    temporary_path = Path(temporary_name)
+    try:
+        with sqlite3.connect(temporary_path) as connection:
+            connection.executescript("""
             CREATE TABLE places (
                 place_id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
@@ -130,12 +134,15 @@ def build_place_index(database_path: Path = DATABASE_PATH) -> int:
             );
             CREATE INDEX aliases_alias_idx ON aliases(alias);
             CREATE INDEX places_room_no_idx ON places(room_no);
-        """)
-        connection.executemany(
-            "INSERT INTO places VALUES (:place_id, :name, :category, :building, :floor_key, :floor_name, :room_no, :step_free)",
-            places,
-        )
-        connection.executemany("INSERT INTO aliases VALUES (?, ?, ?)", _alias_targets(places))
+            """)
+            connection.executemany(
+                "INSERT INTO places VALUES (:place_id, :name, :category, :building, :floor_key, :floor_name, :room_no, :step_free)",
+                places,
+            )
+            connection.executemany("INSERT INTO aliases VALUES (?, ?, ?)", _alias_targets(places))
+        os.replace(temporary_path, database_path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
     return len(places)
 
 

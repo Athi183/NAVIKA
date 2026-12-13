@@ -11,6 +11,9 @@ node_modules
 dist
 dist-ssr
 *.local
+.dev.vars
+.wrangler/
+.cloudflare/
 
 # Editor directories and files
 .vscode/*
@@ -27,6 +30,11 @@ dist-ssr
 __pycache__/
 rag/vectorstore/
 rag/vectorstore_pre_fix/
+rag/indexes/
+rag/active_index.json
+rag/data/knowledge_registry.sqlite
+rag/data/knowledge_registry.sqlite-shm
+rag/data/knowledge_registry.sqlite-wal
 # AI4Bharat Malayalam FastPitch+HiFi-GAN checkpoint (~2.8GB incl. the
 # downloaded zip) -- too large for git; see rag/benchmark_malayalam_tts.py
 # for the download command and expected layout.

@@ -11,6 +11,10 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
 from pathlib import Path
+from dotenv import load_dotenv
+from index_manager import build_and_activate, ingestion_lock
+from knowledge_registry import attach_chunk_ids, commit_registry, merge_documents_preserving_missing, prepare_documents
+from source_monitor import check_source
 
 from collections import deque
 
@@ -69,11 +73,15 @@ REQUEST_TIMEOUT = 20
 REQUEST_DELAY_SECONDS = 0.15
 
 BASE_DIR = Path(__file__).resolve().parent
-CRAWL_REPORT_FILE = BASE_DIR / "crawl_report.json"
-CACHE_FILE = BASE_DIR / "crawl_cache.pkl"
-VECTORSTORE_DIR = BASE_DIR / "vectorstore"
-CACHE_FILE = Path("crawl_cache.pkl")          # raw crawled documents
-VECTORSTORE_DIR = "vectorstore"
+load_dotenv(BASE_DIR / ".env")
+if os.environ.get("NAVIKA_OFFLINE_MODE", "false").strip().lower() in {"1", "true", "yes", "on"}:
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+CRAWL_REPORT_FILE = Path(os.environ.get("NAVIKA_CRAWL_REPORT_FILE", BASE_DIR / "crawl_report.json")).expanduser().resolve()
+CACHE_FILE = Path(os.environ.get("NAVIKA_CRAWL_CACHE_FILE", BASE_DIR / "crawl_cache.pkl")).expanduser().resolve()
+INDEX_ROOT = Path(os.environ.get("NAVIKA_INDEX_ROOT", BASE_DIR / "indexes")).expanduser().resolve()
+ACTIVE_INDEX_POINTER = Path(os.environ.get("NAVIKA_ACTIVE_INDEX_FILE", BASE_DIR / "active_index.json")).expanduser().resolve()
+REGISTRY_PATH = Path(os.environ.get("NAVIKA_REGISTRY_PATH", BASE_DIR / "data" / "knowledge_registry.sqlite")).expanduser().resolve()
 SPATIAL_CSV_DIR = Path(__file__).resolve().parent / "data/spatial/ramanujan_block"
 
 CHUNK_SIZE = 800
@@ -713,7 +721,7 @@ def load_spatial_documents(csv_dir=SPATIAL_CSV_DIR):
 
 # ==========================================
 
-async def crawl_website_async(start_url, max_pages=MAX_PAGES):
+async def crawl_website_async(start_url, max_pages=MAX_PAGES, previous_documents=None):
     """Crawl MITS with Crawl4AI, preserving the existing extraction pipeline."""
     start_url = normalize_url(start_url) or start_url
     sitemap_urls = discover_sitemap_urls(start_url)
@@ -727,10 +735,20 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES):
         item,
     ))
     seeds.extend(sitemap_urls)
+    for document in previous_documents or []:
+        metadata = document.metadata or {}
+        source = normalize_url(metadata.get("source", ""))
+        if metadata.get("content_type") in {"html", "pdf", "table"} and source and is_same_domain(source, start_url):
+            seeds.append(source)
     queue = deque(url for url in seeds if url)
     queued = set(queue)
     visited = set()
     documents = []
+    previous_by_source = {}
+    for document in previous_documents or []:
+        source = normalize_url((document.metadata or {}).get("source", ""))
+        if source and source.startswith(("http://", "https://")):
+            previous_by_source.setdefault(source, []).append(document)
     department_names = {}
     contact_fields = {}
     extra_documents = []
@@ -748,6 +766,9 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES):
         "queue_remaining_at_limit": 0,
         "crawler": "Crawl4AI with Requests fallback" if CRAWL4AI_AVAILABLE else "Requests fallback (Crawl4AI not installed)",
         "crawl4ai_failures": [],
+        "unchanged_urls": [],
+        "confirmed_deleted_urls": [],
+        "source_check_errors": [],
     }
 
     browser_config = BrowserConfig(headless=True, verbose=False) if CRAWL4AI_AVAILABLE else None
@@ -764,6 +785,42 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES):
             report["pages_attempted"] += 1
             print(f"Crawling ({len(visited)}/{max_pages}): {url}")
 
+            prior_docs = previous_by_source.get(url, [])
+            prior_meta = (prior_docs[0].metadata or {}) if prior_docs else {}
+            source_check = check_source(
+                url,
+                etag=prior_meta.get("etag"),
+                last_modified=prior_meta.get("last_modified"),
+                timeout=REQUEST_TIMEOUT,
+            )
+            if source_check.get("error"):
+                report["source_check_errors"].append({"url": url, "error": source_check["error"]})
+            if source_check["status"] == "confirmed_deleted":
+                report["confirmed_deleted_urls"].append(url)
+                if REQUEST_DELAY_SECONDS:
+                    await asyncio.sleep(REQUEST_DELAY_SECONDS)
+                continue
+            if source_check["status"] == "unchanged" and prior_docs:
+                checked_at = _now_iso()
+                for document in prior_docs:
+                    document.metadata = {
+                        **(document.metadata or {}),
+                        "last_checked": checked_at,
+                        "etag": source_check.get("etag"),
+                        "last_modified": source_check.get("last_modified"),
+                    }
+                    documents.append(document)
+                report["unchanged_urls"].append(url)
+                if REQUEST_DELAY_SECONDS:
+                    await asyncio.sleep(REQUEST_DELAY_SECONDS)
+                continue
+
+            validator_metadata = {
+                key: source_check.get(key)
+                for key in ("etag", "last_modified")
+                if source_check.get(key)
+            }
+
             final_url = url
             html = None
             response = None
@@ -774,9 +831,14 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES):
                 try:
                     response = fetch_response(url)
                     final_url = normalize_url(response.url) or response.url
+                    validator_metadata = {
+                        "etag": response.headers.get("ETag"),
+                        "last_modified": response.headers.get("Last-Modified"),
+                    }
                     report["pages_fetched"] += 1
                     pdf_doc = extract_pdf_document(response, final_url)
                     if pdf_doc:
+                        pdf_doc.metadata.update({"last_checked": _now_iso(), **validator_metadata})
                         documents.append(pdf_doc)
                         report["pdfs_extracted"] += 1
                     else:
@@ -813,10 +875,15 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES):
                     continue
                 final_url = normalize_url(response.url) or response.url
                 report["pages_fetched"] += 1
+                validator_metadata = {
+                    "etag": response.headers.get("ETag") or validator_metadata.get("etag"),
+                    "last_modified": response.headers.get("Last-Modified") or validator_metadata.get("last_modified"),
+                }
                 content_type = response.headers.get("Content-Type", "").lower()
                 if "application/pdf" in content_type or urlparse(final_url).path.lower().endswith(".pdf"):
                     pdf_doc = extract_pdf_document(response, final_url)
                     if pdf_doc:
+                        pdf_doc.metadata.update({"last_checked": _now_iso(), **validator_metadata})
                         documents.append(pdf_doc)
                         report["pdfs_extracted"] += 1
                     else:
@@ -835,10 +902,13 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES):
             text = extract_text(html)
 
             if text:
-                documents.append(Document(
+                html_document = Document(
                     page_content=f"Page title: {page_title}\nSource URL: {final_url}\n\n{text}",
-                    metadata={"source": final_url, "title": page_title, "content_type": "html", "fetched_at": _now_iso()},
-                ))
+                    metadata={"source": final_url, "title": page_title, "content_type": "html", "fetched_at": _now_iso(), "last_checked": _now_iso(), **validator_metadata},
+                )
+                documents.append(html_document)
+                for table_document in table_docs:
+                    table_document.metadata.update({"last_checked": _now_iso(), **validator_metadata})
                 documents.extend(table_docs)
                 report["html_pages_extracted"] += 1
                 report["pages"].append({
@@ -906,9 +976,19 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES):
     return documents, report
 
 
-def crawl_website(start_url, max_pages=MAX_PAGES):
+def crawl_website(start_url, max_pages=MAX_PAGES, previous_documents=None):
     """Synchronous wrapper used by main(); keeps the existing call signature."""
-    return asyncio.run(crawl_website_async(start_url, max_pages=max_pages))
+    return asyncio.run(crawl_website_async(start_url, max_pages=max_pages, previous_documents=previous_documents))
+
+
+def assemble_knowledge_documents(website_documents, spatial_documents=None, college_documents=None):
+    """Combine each document source once, preserving the existing source order."""
+    combined = list(website_documents)
+    spatial = load_spatial_documents() if spatial_documents is None else list(spatial_documents)
+    college = load_college_facts_documents() if college_documents is None else list(college_documents)
+    combined.extend(spatial)
+    combined.extend(college)
+    return combined, len(spatial), len(college)
 
 # ==========================================
 # MAIN
@@ -924,6 +1004,24 @@ def main():
     if args.max_pages < 1:
         parser.error("--max-pages must be at least 1")
 
+    with ingestion_lock(INDEX_ROOT):
+        build_knowledge_base(args)
+
+
+def build_knowledge_base(args):
+    offline = os.environ.get("NAVIKA_OFFLINE_MODE", "false").strip().lower() in {"1", "true", "yes", "on"}
+    if offline and (args.recrawl or args.no_cache):
+        raise RuntimeError("Offline mode cannot fetch website changes. Rebuild from the saved crawl cache without --recrawl or --no-cache.")
+
+    previous_documents = []
+    if CACHE_FILE.is_file():
+        with CACHE_FILE.open("rb") as cache_file:
+            previous_cache = pickle.load(cache_file)
+        if isinstance(previous_cache, dict) and "documents" in previous_cache:
+            previous_documents = previous_cache["documents"]
+        elif isinstance(previous_cache, list):
+            previous_documents = previous_cache
+
     if CACHE_FILE.exists() and not args.recrawl and not args.no_cache:
         print(f"Loading cached website crawl from {CACHE_FILE}. Use --recrawl to refresh it.")
         with CACHE_FILE.open("rb") as cache_file:
@@ -937,17 +1035,23 @@ def main():
             crawl_report = {"note": "Loaded legacy cache; page coverage cannot be verified from this cache."}
     else:
         print("Starting full website crawl (sitemap + internal links)...")
-        documents, crawl_report = crawl_website(START_URL, max_pages=args.max_pages)
+        fetched_documents, crawl_report = crawl_website(
+            START_URL,
+            max_pages=args.max_pages,
+            previous_documents=previous_documents,
+        )
+        documents, preserved_count = merge_documents_preserving_missing(
+            previous_documents,
+            fetched_documents,
+            confirmed_deleted_sources=crawl_report.get("confirmed_deleted_urls", []),
+        )
+        crawl_report["previous_documents_preserved_not_confirmed_removed"] = preserved_count
         with CACHE_FILE.open("wb") as cache_file:
             pickle.dump({"documents": documents, "report": crawl_report}, cache_file)
-        print(f"Cached {len(documents)} website documents to {CACHE_FILE}.")
+        print(f"Cached {len(documents)} website documents to {CACHE_FILE}; preserved {preserved_count} prior documents not confirmed removed.")
 
     with CRAWL_REPORT_FILE.open("w", encoding="utf-8") as report_file:
         json.dump(crawl_report, report_file, indent=2, ensure_ascii=False)
-    spatial_documents = load_spatial_documents()
-    documents.extend(spatial_documents)
-    print(f"Added {len(spatial_documents)} spatial CSV documents from {SPATIAL_CSV_DIR}")
-
     print("\n================================")
     print("Crawling completed")
     print("Pages found:", len(documents))
@@ -964,28 +1068,43 @@ def main():
     print(f"Website documents loaded: {len(documents)}")
 
     # Preserve the project's existing spatial and curated college knowledge.
-    spatial_documents = load_spatial_documents()
-    print(f"Spatial documents loaded: {len(spatial_documents)}")
-    documents.extend(spatial_documents)
-
-    college_facts_documents = load_college_facts_documents()
-    print(f"College-facts documents loaded: {len(college_facts_documents)}")
-    documents.extend(college_facts_documents)
+    documents, spatial_count, college_count = assemble_knowledge_documents(documents)
+    print(f"Spatial documents loaded: {spatial_count}")
+    print(f"College-facts documents loaded: {college_count}")
     print(f"Total knowledge documents: {len(documents)}")
 
+    documents, document_records = prepare_documents(documents, REGISTRY_PATH)
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=CHUNK_SIZE,
         chunk_overlap=CHUNK_OVERLAP,
         separators=["\n\n", "\n", ". ", " ", ""],
     )
     chunks = splitter.split_documents(documents)
+    chunk_records = attach_chunk_ids(chunks)
     print(f"Text chunks created: {len(chunks)}")
 
     print("Creating embeddings...")
-    embeddings = HuggingFaceEmbeddings(model_name=EMBEDDING_MODEL)
-    vectorstore = FAISS.from_documents(chunks, embeddings)
-    vectorstore.save_local(str(VECTORSTORE_DIR))
-    print(f"NAVIKA knowledge base saved to: {VECTORSTORE_DIR}")
+    embeddings = HuggingFaceEmbeddings(
+        model_name=EMBEDDING_MODEL,
+        model_kwargs={"local_files_only": True} if os.environ.get("NAVIKA_OFFLINE_MODE", "false").lower() in {"1", "true", "yes", "on"} else {},
+    )
+    release = build_and_activate(
+        chunks,
+        embeddings,
+        index_root=INDEX_ROOT,
+        embedding_model=EMBEDDING_MODEL,
+        document_records=document_records,
+        active_pointer_path=ACTIVE_INDEX_POINTER,
+        source_summary={
+            "website_documents": len([doc for doc in documents if doc.metadata.get("content_type") in {"html", "pdf", "table"}]),
+            "spatial_documents": spatial_count,
+            "college_fact_documents": college_count,
+        },
+    )
+    commit_registry(REGISTRY_PATH, document_records, chunk_records)
+    print(f"NAVIKA knowledge base activated: {release['manifest']['build_id']}")
+    print(f"Versioned index: {release['path']}")
+    print(f"Active pointer: {ACTIVE_INDEX_POINTER}")
 
     if crawl_report.get("queue_remaining_at_limit", 0):
         print("WARNING: the crawl reached --max-pages before exhausting discovered URLs.")

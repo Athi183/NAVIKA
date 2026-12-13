@@ -89,7 +89,29 @@ def answer_from_rag(structured_query, exchanges, places):
 
 @app.route("/api/health", methods=["GET"])
 def health():
+    """Liveness check: confirms only that the Flask process is responding."""
     return jsonify({"status": "ok"})
+
+
+@app.route("/api/ready", methods=["GET"])
+def ready():
+    """Readiness check: load and verify the RAG runtime dependencies.
+
+    This is intentionally separate from /api/health so an orchestrator can
+    distinguish a live Flask process from one that can answer campus
+    questions. It may perform the one-time model/index load on first call.
+    """
+    try:
+        status = get_rag().readiness_status()
+        ready_state = status["ready"]
+        return jsonify({"status": "ready" if ready_state else "not_ready", **status}), (200 if ready_state else 503)
+    except Exception as error:
+        app.logger.exception("RAG readiness check failed: %s", error)
+        return jsonify({
+            "status": "not_ready",
+            "checks": {"rag_runtime": False},
+            "reason": "The knowledge base runtime could not be loaded.",
+        }), 503
 
 
 @app.route("/api/chat", methods=["POST"])
