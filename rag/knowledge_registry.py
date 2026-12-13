@@ -106,6 +106,23 @@ def prepare_documents(documents, database_path: Path, checked_at: str | None = N
         seen.add(dedupe_key)
 
         old = previous.get(document_id)
+        # A scheduled GitHub Actions refresh starts from a clean checkout, so
+        # its local SQLite registry is absent. The versioned source corpus
+        # carries the last committed metadata and can seed that registry.
+        if old is None and metadata.get("document_id") == document_id and metadata.get("content_hash"):
+            try:
+                seeded_version = int(metadata.get("document_version", 0))
+            except (TypeError, ValueError):
+                seeded_version = 0
+            if seeded_version > 0:
+                old = {
+                    "content_hash": metadata["content_hash"],
+                    "document_version": seeded_version,
+                    "last_successful_fetch": metadata.get("last_successful_fetch"),
+                    "last_changed": metadata.get("last_changed", checked_at),
+                    "etag": metadata.get("etag"),
+                    "last_modified": metadata.get("last_modified"),
+                }
         changed = old is None or old["content_hash"] != content_hash
         version = (int(old["document_version"]) + 1) if old and changed else (int(old["document_version"]) if old else 1)
         fetched_at = metadata.get("fetched_at") or (old["last_successful_fetch"] if old else None) or checked_at

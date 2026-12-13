@@ -29,6 +29,10 @@ dist-ssr
 .env
 __pycache__/
 rag/vectorstore/
+!rag/vectorstore/
+rag/vectorstore/*
+!rag/vectorstore/index.faiss
+!rag/vectorstore/index.pkl
 rag/vectorstore_pre_fix/
 rag/indexes/
 rag/active_index.json

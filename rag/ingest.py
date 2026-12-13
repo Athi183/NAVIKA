@@ -6,6 +6,7 @@ import json
 import csv
 import pickle
 import re
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -82,6 +83,7 @@ CACHE_FILE = Path(os.environ.get("NAVIKA_CRAWL_CACHE_FILE", BASE_DIR / "crawl_ca
 INDEX_ROOT = Path(os.environ.get("NAVIKA_INDEX_ROOT", BASE_DIR / "indexes")).expanduser().resolve()
 ACTIVE_INDEX_POINTER = Path(os.environ.get("NAVIKA_ACTIVE_INDEX_FILE", BASE_DIR / "active_index.json")).expanduser().resolve()
 REGISTRY_PATH = Path(os.environ.get("NAVIKA_REGISTRY_PATH", BASE_DIR / "data" / "knowledge_registry.sqlite")).expanduser().resolve()
+OFFICIAL_SITE_DATASET = BASE_DIR / "data" / "official_site_corpus.jsonl"
 SPATIAL_CSV_DIR = Path(__file__).resolve().parent / "data/spatial/ramanujan_block"
 
 CHUNK_SIZE = 800
@@ -721,7 +723,7 @@ def load_spatial_documents(csv_dir=SPATIAL_CSV_DIR):
 
 # ==========================================
 
-async def crawl_website_async(start_url, max_pages=MAX_PAGES, previous_documents=None):
+async def crawl_website_async(start_url, max_pages=MAX_PAGES, previous_documents=None, use_crawl4ai=True):
     """Crawl MITS with Crawl4AI, preserving the existing extraction pipeline."""
     start_url = normalize_url(start_url) or start_url
     sitemap_urls = discover_sitemap_urls(start_url)
@@ -764,15 +766,23 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES, previous_documents
         "pages": [],
         "max_pages": max_pages,
         "queue_remaining_at_limit": 0,
-        "crawler": "Crawl4AI with Requests fallback" if CRAWL4AI_AVAILABLE else "Requests fallback (Crawl4AI not installed)",
+        "crawler": "Crawl4AI with Requests fallback" if CRAWL4AI_AVAILABLE and use_crawl4ai else "Requests fallback (selected or Crawl4AI not installed)",
         "crawl4ai_failures": [],
         "unchanged_urls": [],
         "confirmed_deleted_urls": [],
         "source_check_errors": [],
     }
 
-    browser_config = BrowserConfig(headless=True, verbose=False) if CRAWL4AI_AVAILABLE else None
-    crawler_context = AsyncWebCrawler(config=browser_config) if CRAWL4AI_AVAILABLE else None
+    use_browser_crawler = CRAWL4AI_AVAILABLE and use_crawl4ai
+    browser_config = BrowserConfig(headless=True, verbose=False) if use_browser_crawler else None
+    crawler_context = None
+    if use_browser_crawler:
+        try:
+            crawler_context = AsyncWebCrawler(config=browser_config)
+        except Exception as exc:
+            report["crawl4ai_failures"].append({"url": start_url, "error": f"Crawler initialization failed; using Requests fallback: {exc}"})
+            report["crawler"] = "Requests fallback (Crawl4AI initialization failed)"
+            print(f"Crawl4AI initialization failed; continuing with Requests: {exc}")
 
     async def process_queue(crawler):
         while queue and len(visited) < max_pages:
@@ -976,9 +986,66 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES, previous_documents
     return documents, report
 
 
-def crawl_website(start_url, max_pages=MAX_PAGES, previous_documents=None):
+def crawl_website(start_url, max_pages=MAX_PAGES, previous_documents=None, use_crawl4ai=True):
     """Synchronous wrapper used by main(); keeps the existing call signature."""
-    return asyncio.run(crawl_website_async(start_url, max_pages=max_pages, previous_documents=previous_documents))
+    return asyncio.run(crawl_website_async(start_url, max_pages=max_pages, previous_documents=previous_documents, use_crawl4ai=use_crawl4ai))
+
+
+def load_official_site_dataset():
+    """Load the versioned source corpus while retaining source metadata."""
+    documents = []
+    with OFFICIAL_SITE_DATASET.open("r", encoding="utf-8") as dataset:
+        for line_number, line in enumerate(dataset, start=1):
+            if not line.strip():
+                continue
+            record = json.loads(line)
+            if not isinstance(record.get("text"), str) or not record["text"].strip():
+                raise ValueError(f"Invalid official-site corpus record at line {line_number}")
+            metadata = record.get("metadata") or {}
+            if not isinstance(metadata, dict):
+                raise ValueError(f"Invalid metadata in official-site corpus line {line_number}")
+            documents.append(Document(page_content=record["text"], metadata=metadata))
+    return documents
+
+
+def save_official_site_dataset(documents):
+    """Atomically write source text and extraction metadata as JSONL."""
+    OFFICIAL_SITE_DATASET.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary_name = tempfile.mkstemp(prefix=f".{OFFICIAL_SITE_DATASET.name}.", suffix=".tmp", dir=OFFICIAL_SITE_DATASET.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as dataset:
+            for document in documents:
+                dataset.write(json.dumps({"text": document.page_content, "metadata": document.metadata}, ensure_ascii=False, default=str) + "\n")
+        os.replace(temporary_name, OFFICIAL_SITE_DATASET)
+    finally:
+        if os.path.exists(temporary_name):
+            os.unlink(temporary_name)
+
+
+def retry_skipped_pdf_extractions(documents, crawl_report):
+    """Retry PDF URLs previously skipped because pypdf was unavailable."""
+    skipped = [item for item in crawl_report.get("empty_pages", []) if "pypdf is unavailable" in item.get("reason", "")]
+    remaining = []
+    recovered = 0
+    for item in skipped:
+        url = item.get("url")
+        try:
+            response = fetch_response(url)
+            final_url = normalize_url(response.url) or url
+            document = extract_pdf_document(response, final_url)
+            if document:
+                documents.append(document)
+                recovered += 1
+            else:
+                remaining.append({**item, "reason": "PDF contains no extractable text"})
+        except requests.RequestException as exc:
+            remaining.append({**item, "reason": f"PDF retry failed: {exc}"})
+    crawl_report["empty_pages"] = [item for item in crawl_report.get("empty_pages", []) if item not in skipped] + remaining
+    crawl_report["pdf_retry_attempts"] = crawl_report.get("pdf_retry_attempts", 0) + len(skipped)
+    crawl_report["pdfs_recovered_on_retry"] = crawl_report.get("pdfs_recovered_on_retry", 0) + recovered
+    crawl_report["pdfs_extracted"] = crawl_report.get("pdfs_extracted", 0) + recovered
+    crawl_report["documents_created"] = len(documents)
+    print(f"Recovered {recovered}/{len(skipped)} previously skipped PDF documents.")
 
 
 def assemble_knowledge_documents(website_documents, spatial_documents=None, college_documents=None):
@@ -999,6 +1066,8 @@ def main():
     parser.add_argument("--recrawl", action="store_true", help="Fetch fresh website content instead of using the saved crawl cache.")
     parser.add_argument("--max-pages", type=int, default=MAX_PAGES, help=f"Maximum same-domain pages to visit (default: {MAX_PAGES}).")
     parser.add_argument("--no-cache", action="store_true", help="Ignore the cached crawl and fetch the website again.")
+    parser.add_argument("--requests-only", action="store_true", help="Skip browser rendering and use the Requests crawler.")
+    parser.add_argument("--retry-skipped-pdfs", action="store_true", help="Retry PDFs previously skipped because pypdf was unavailable.")
     args = parser.parse_args()
 
     if args.max_pages < 1:
@@ -1021,8 +1090,34 @@ def build_knowledge_base(args):
             previous_documents = previous_cache["documents"]
         elif isinstance(previous_cache, list):
             previous_documents = previous_cache
+    elif OFFICIAL_SITE_DATASET.is_file():
+        previous_documents = load_official_site_dataset()
 
-    if CACHE_FILE.exists() and not args.recrawl and not args.no_cache:
+    if args.recrawl or args.no_cache:
+        print("Starting full website crawl (sitemap + internal links)...")
+        fetched_documents, crawl_report = crawl_website(
+            START_URL,
+            max_pages=args.max_pages,
+            previous_documents=previous_documents,
+            use_crawl4ai=not args.requests_only,
+        )
+        if len(fetched_documents) < 50:
+            raise RuntimeError(f"The official-site crawl returned only {len(fetched_documents)} documents; leaving the previous index unchanged.")
+        attempted = crawl_report.get("pages_attempted", 0)
+        fetched = crawl_report.get("pages_fetched", 0)
+        if attempted >= 100 and fetched / attempted < 0.7:
+            raise RuntimeError(f"Only {fetched}/{attempted} pages were fetched; leaving the previous index unchanged.")
+        documents, preserved_count = merge_documents_preserving_missing(
+            previous_documents,
+            fetched_documents,
+            confirmed_deleted_sources=crawl_report.get("confirmed_deleted_urls", []),
+        )
+        crawl_report["previous_documents_preserved_not_confirmed_removed"] = preserved_count
+    elif OFFICIAL_SITE_DATASET.is_file():
+        print(f"Loading versioned official-site corpus from {OFFICIAL_SITE_DATASET}.")
+        documents = load_official_site_dataset()
+        crawl_report = json.loads(CRAWL_REPORT_FILE.read_text(encoding="utf-8")) if CRAWL_REPORT_FILE.is_file() else {"note": "Loaded the versioned JSONL corpus; crawl report is unavailable."}
+    elif CACHE_FILE.exists():
         print(f"Loading cached website crawl from {CACHE_FILE}. Use --recrawl to refresh it.")
         with CACHE_FILE.open("rb") as cache_file:
             cached = pickle.load(cache_file)
@@ -1034,24 +1129,13 @@ def build_knowledge_base(args):
             documents = cached
             crawl_report = {"note": "Loaded legacy cache; page coverage cannot be verified from this cache."}
     else:
-        print("Starting full website crawl (sitemap + internal links)...")
-        fetched_documents, crawl_report = crawl_website(
-            START_URL,
-            max_pages=args.max_pages,
-            previous_documents=previous_documents,
-        )
-        documents, preserved_count = merge_documents_preserving_missing(
-            previous_documents,
-            fetched_documents,
-            confirmed_deleted_sources=crawl_report.get("confirmed_deleted_urls", []),
-        )
-        crawl_report["previous_documents_preserved_not_confirmed_removed"] = preserved_count
-        with CACHE_FILE.open("wb") as cache_file:
-            pickle.dump({"documents": documents, "report": crawl_report}, cache_file)
-        print(f"Cached {len(documents)} website documents to {CACHE_FILE}; preserved {preserved_count} prior documents not confirmed removed.")
+        raise FileNotFoundError("No official-site JSONL corpus or legacy crawl cache is available. Run with --recrawl to create one.")
 
-    with CRAWL_REPORT_FILE.open("w", encoding="utf-8") as report_file:
-        json.dump(crawl_report, report_file, indent=2, ensure_ascii=False)
+    if not documents:
+        raise RuntimeError("No official-site documents are available; refusing to build an index from auxiliary data alone.")
+    if args.retry_skipped_pdfs:
+        retry_skipped_pdf_extractions(documents, crawl_report)
+    website_documents = list(documents)
     print("\n================================")
     print("Crawling completed")
     print("Pages found:", len(documents))
@@ -1102,6 +1186,12 @@ def build_knowledge_base(args):
         },
     )
     commit_registry(REGISTRY_PATH, document_records, chunk_records)
+    save_official_site_dataset(website_documents)
+    with CACHE_FILE.open("wb") as cache_file:
+        pickle.dump({"documents": website_documents, "report": crawl_report}, cache_file)
+    report_temporary = CRAWL_REPORT_FILE.with_suffix(".json.tmp")
+    report_temporary.write_text(json.dumps(crawl_report, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(report_temporary, CRAWL_REPORT_FILE)
     print(f"NAVIKA knowledge base activated: {release['manifest']['build_id']}")
     print(f"Versioned index: {release['path']}")
     print(f"Active pointer: {ACTIVE_INDEX_POINTER}")

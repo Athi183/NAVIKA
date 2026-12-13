@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 
@@ -68,42 +69,98 @@ def _alias_targets(places):
     by_name = {" ".join(place["name"].casefold().split()): place["place_id"] for place in places}
     aliases = []
 
-    def place_alias(alias, target_name):
-        place_id = by_name.get(" ".join(target_name.casefold().split()))
-        if place_id:
-            aliases.append((alias.casefold(), place_id, None))
+    def place_alias(alias, target_names):
+        if isinstance(target_names, str):
+            target_names = [target_names]
+        for target_name in target_names:
+            place_id = by_name.get(" ".join(target_name.casefold().split()))
+            if place_id:
+                aliases.append((alias.casefold(), place_id, None))
 
     place_alias("library", "Tagore Library")
     place_alias("admission", "Admission Cell")
     place_alias("principal", "Principal")
     place_alias("mechanical department", "Mechanical Engineering Department")
     place_alias("mechanical engineering", "Mechanical Engineering Department")
-    for alias in ("washroom", "restroom", "bathroom"):
+
+    # The RAG/NLU vocabulary often uses the college-facing name while the
+    # navigation graph uses a room label from the floor-plan legend. These
+    # aliases bridge those names to actual routable destination IDs. Keep
+    # multiple targets where a department occupies more than one floor; the
+    # chat then offers each routeable option instead of silently choosing one.
+    entity_aliases = {
+        "principal office": ["Principal"],
+        "vice principal office": ["Vice Principal"],
+        "admission office": ["Admission Cell"],
+        "admissions office": ["Admission Cell"],
+        "main library": ["Tagore Library"],
+        "foss lab": ["Foss Lab (408)"],
+        "free and open source lab": ["Foss Lab (408)"],
+        "computer applications": ["Department of Computer Applications"],
+        "mca": ["Department of Computer Applications"],
+        "cse": ["Div. of CSE & AIDS Department (504)", "Div of CSE & AIDS Department (605)"],
+        "computer science engineering": [
+            "Div. of CSE & AIDS Department (504)", "Div of CSE & AIDS Department (605)",
+        ],
+        "computer science department": [
+            "Div. of CSE & AIDS Department (504)", "Div of CSE & AIDS Department (605)",
+        ],
+        "computer science library": ["AIDS Dept.Library (511)"],
+        "cse library": ["AIDS Dept.Library (511)"],
+        "artificial intelligence and data science": [
+            "Div. of CSE & AIDS Department (504)", "Div of CSE & AIDS Department (605)",
+        ],
+        "ai and data science": [
+            "Div. of CSE & AIDS Department (504)", "Div of CSE & AIDS Department (605)",
+        ],
+        "ai&ds": [
+            "Div. of CSE & AIDS Department (504)", "Div of CSE & AIDS Department (605)",
+        ],
+        "civil engineering": ["Civil Engineering Department"],
+        "electronics and communication engineering": ["Electronics Engineering Department"],
+        "ece": ["Electronics Engineering Department"],
+        "basic science": ["Basic Science and Humanities Department"],
+        "mechanical lab": [
+            "Mechanical Engineering Lab II", "Mechanical Measurements Lab", "Mechanical Systems Lab",
+        ],
+        "cad lab": ["Computer Aided Design & Drafting Lab"],
+        "physics": ["Physics Lab"],
+        "chemistry": ["Chemistry Lab"],
+        "exam cell": ["Exam Cell A", "Exam Cell B"],
+        "examination cell": ["Exam Cell A", "Exam Cell B"],
+        "administrative office": ["Administrative Office"],
+        "visweswaraya hall": ["Visvesvaraya Hall"],
+        "visvesvaraya hall": ["Visvesvaraya Hall"],
+        "iedc": ["IEDC MITS"],
+        "excel hall": ["ExCEL Hall"],
+        "auditorium": ["Vikram Sarabhai Auditorium"],
+        "hostel": ["Hostel Block", "Ladies Hostel"],
+        "boys hostel": ["Hostel Block"],
+        "sports complex": ["Basketball Court (Michael Jordan Arena)", "Volleyball Court (Jimmi George Arena)"],
+        "basketball court": ["Basketball Court (Michael Jordan Arena)"],
+        "volleyball court": ["Volleyball Court (Jimmi George Arena)"],
+        "cafeteria": ["Canteen"],
+        "cafe": ["Canteen"],
+    }
+    for alias, target_names in entity_aliases.items():
+        place_alias(alias, target_names)
+
+    for alias in ("toilet", "toilets", "nearest toilet", "washroom", "restroom", "bathroom"):
         aliases.append((alias, None, "toilet"))
-    aliases.append(("elevator", None, "lift"))
+    for alias in ("lift", "elevator"):
+        aliases.append((alias, None, "lift"))
+    for alias in ("stair", "stairs", "staircase"):
+        aliases.append((alias, None, "stairs"))
 
     # Keep this builder independent of interaction/nlu.py: importing the
     # NLU stack loads the language-model dependencies and can make this
     # small, deterministic catalog build stall on kiosk deployments.
-    ENTITY_ALIASES = {
-        "mech": "Mechanical Engineering Department",
-        "mechanical": "Mechanical Engineering Department",
-        "cse": "Computer Science Engineering",
-        "ece": "Electronics and Communication Engineering",
-        "eee": "Electrical and Electronics Engineering",
-        "library": "Tagore Library",
-        "admission": "Admission Cell",
-        "principal": "Principal",
-        "vice principal": "Vice Principal",
-        "placement cell": "Placement Cell",
-        "sports complex": "Sports Complex",
-        "auditorium": "Auditorium",
-    }
-    for alias, canonical in ENTITY_ALIASES.items():
-        key = " ".join(canonical.casefold().split())
-        target_id = by_name.get(key)
-        if target_id:
-            aliases.append((alias.casefold(), target_id, None))
+    # These shorter forms are useful in natural questions but deliberately
+    # map only to destinations that exist in the current routable catalog.
+    place_alias("mech", "Mechanical Engineering Department")
+    place_alias("mechanical", "Mechanical Engineering Department")
+    place_alias("vice principal", "Vice Principal")
+    place_alias("placement cell", "Placement Cell")
 
     return sorted(set(aliases))
 
@@ -115,7 +172,7 @@ def build_place_index(database_path: Path = DATABASE_PATH) -> int:
     os.close(fd)
     temporary_path = Path(temporary_name)
     try:
-        with sqlite3.connect(temporary_path) as connection:
+        with closing(sqlite3.connect(temporary_path)) as connection:
             connection.executescript("""
             CREATE TABLE places (
                 place_id TEXT PRIMARY KEY,
@@ -140,6 +197,7 @@ def build_place_index(database_path: Path = DATABASE_PATH) -> int:
                 places,
             )
             connection.executemany("INSERT INTO aliases VALUES (?, ?, ?)", _alias_targets(places))
+            connection.commit()
         os.replace(temporary_path, database_path)
     finally:
         temporary_path.unlink(missing_ok=True)

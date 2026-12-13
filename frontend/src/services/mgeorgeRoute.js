@@ -3,7 +3,7 @@
 // graph per floor (all in floor 1's frame, metres) plus building.json, which
 // joins the floors through stair and lift shafts. The kiosk is the fixed source.
 // Ramanujan Block floors (scripts/build_ramanujan_nav_graph.py) join over the
-// Second Floor bridge; their floors are keyed 'R2', 'R4', 'R5', 'R6'.
+// Second Floor bridge; their floors are keyed 'R0' through 'R6'.
 
 const DATA_BASE = '/data/MGeorge_nav'
 const RAMANUJAN_BASE = '/data/Ramanujan_nav'

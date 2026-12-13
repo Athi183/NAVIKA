@@ -41,6 +41,21 @@ class KnowledgeManagementTests(unittest.TestCase):
             self.assertEqual(changed_records[0]["document_version"], 2)
             self.assertEqual(changed_records[0]["document_id"], records[0]["document_id"])
 
+    def test_versioned_corpus_preserves_document_versions_in_a_fresh_ci_registry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            metadata = {
+                "source": "https://example.edu/rooms",
+                "title": "Rooms",
+                "content_type": "html",
+            }
+            original = SimpleNamespace(page_content="Room 101", metadata=metadata)
+            prepared, records = prepare_documents([original], Path(directory) / "first.sqlite", "2026-12-13T00:00:00+00:00")
+            previous_metadata = dict(prepared[0].metadata)
+            changed = SimpleNamespace(page_content="Room 101 and Room 102", metadata=previous_metadata)
+            _, refreshed = prepare_documents([changed], Path(directory) / "fresh-ci.sqlite", "2026-12-14T00:00:00+00:00")
+        self.assertEqual(refreshed[0]["document_id"], records[0]["document_id"])
+        self.assertEqual(refreshed[0]["document_version"], 2)
+
     def test_missing_sources_are_preserved_unless_confirmed_removed(self):
         old = SimpleNamespace(page_content="old facts", metadata={"source": "https://example.edu/old", "title": "Old", "content_type": "html"})
         fresh = SimpleNamespace(page_content="new facts", metadata={"source": "https://example.edu/new", "title": "New", "content_type": "html"})

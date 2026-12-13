@@ -14,7 +14,16 @@ export default function InlineRoutePreview({ placeId, onOpenFullRoute }) {
     return () => { active = false }
   }, [])
 
-  const destination = model?.destinations.find((place) => place.id === placeId)
+  const destination = useMemo(() => {
+    if (!model) return null
+    if (placeId !== 'nearest-toilet') return model.destinations.find((place) => place.id === placeId)
+
+    return model.destinations
+      .filter((place) => place.category === 'toilet')
+      .map((place) => ({ place, route: routeFromKiosk(model, place) }))
+      .filter(({ route }) => route)
+      .sort((a, b) => a.route.durationS - b.route.durationS)[0]?.place ?? null
+  }, [model, placeId])
   const route = useMemo(() => model && destination ? routeFromKiosk(model, destination) : null, [model, destination])
   const scene = useMemo(() => model && route && destination ? routeScene(model, route, destination) : null, [model, route, destination])
 

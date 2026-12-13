@@ -161,12 +161,25 @@ real-world directions.
    Ollama model to write an answer.
 5. The frontend displays the answer and any matched place cards or routes.
 
-The FAISS index is a generated, versioned artifact under `rag/indexes/`, ignored
-by Git. Each build is validated before `rag/active_index.json` is switched.
-The previous releases remain available for rollback. A legacy `rag/vectorstore/`
-is still accepted as a migration fallback. The index must be built or securely
-supplied before full RAG answers are available. Use `/api/health` for process
-liveness and `/api/ready` to check embeddings, FAISS, and the configured model.
+The source corpus is versioned as JSONL at
+`rag/data/official_site_corpus.jsonl`; each record retains its source URL and
+extraction metadata. The FAISS index is built as a versioned artifact under
+`rag/indexes/` (ignored by Git). Each build is validated before
+`rag/active_index.json` is switched, and previous releases remain available for
+rollback. A legacy `rag/vectorstore/` index remains a migration fallback. The
+index must be built or securely supplied before full RAG answers are available.
+Use `/api/health` for process liveness and `/api/ready` to check embeddings,
+FAISS, and the configured model.
+
+The `Refresh official MITS RAG data` GitHub Actions workflow checks sitemap
+changes daily and can run a forced refresh monthly or manually. A successful
+refresh updates the versioned source corpus and crawl report. Its scheduled job
+is configured to publish refreshed artifacts from GitHub Actions; review that
+workflow's permissions and publication behavior before enabling it for a
+deployment. The crawl is bounded at 1,600 pages and records failed, empty, and
+still-queued URLs. Index output is controlled by `NAVIKA_INDEX_ROOT` and
+`NAVIKA_ACTIVE_INDEX_FILE`; deployments must make the built index available to
+the backend runtime.
 The SQLite file at `rag/data/spatial/navika_places.db` is a generated local
 catalog for place lookup, not a hosted PostgreSQL database. Rebuild it after
 changing place/navigation data. There is no PostgreSQL service in this project.
