@@ -23,10 +23,24 @@ from faculty_directory import build_faculty_directory  # noqa: E402
 from placement_directory import build_placement_directory  # noqa: E402
 from department_directory import build_department_directory  # noqa: E402
 from place_lookup import find_places  # noqa: E402
+from closures import closures_bp  # noqa: E402  (closed corridors, emergency switch)
 
 
 app = Flask(__name__)
-CORS(app)
+# Keep local development convenient while requiring production deployments
+# to name their frontend origin(s) explicitly. Set
+# NAVIKA_CORS_ORIGINS to a comma-separated list, for example:
+# https://main.xxxxx.amplifyapp.com,https://navika.example.edu
+_cors_origins = [
+    origin.strip()
+    for origin in os.environ.get(
+        "NAVIKA_CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
+    if origin.strip()
+]
+CORS(app, resources={r"/api/*": {"origins": _cors_origins}})
+app.register_blueprint(closures_bp)
 
 MAX_HISTORY = 5
 
@@ -75,7 +89,29 @@ def answer_from_rag(structured_query, exchanges, places):
 
 @app.route("/api/health", methods=["GET"])
 def health():
+    """Liveness check: confirms only that the Flask process is responding."""
     return jsonify({"status": "ok"})
+
+
+@app.route("/api/ready", methods=["GET"])
+def ready():
+    """Readiness check: load and verify the RAG runtime dependencies.
+
+    This is intentionally separate from /api/health so an orchestrator can
+    distinguish a live Flask process from one that can answer campus
+    questions. It may perform the one-time model/index load on first call.
+    """
+    try:
+        status = get_rag().readiness_status()
+        ready_state = status["ready"]
+        return jsonify({"status": "ready" if ready_state else "not_ready", **status}), (200 if ready_state else 503)
+    except Exception as error:
+        app.logger.exception("RAG readiness check failed: %s", error)
+        return jsonify({
+            "status": "not_ready",
+            "checks": {"rag_runtime": False},
+            "reason": "The knowledge base runtime could not be loaded.",
+        }), 503
 
 
 @app.route("/api/chat", methods=["POST"])
@@ -175,4 +211,4 @@ def reset():
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8000))
-    app.run(host="0.0.0.0", port=port, debug=True, use_reloader=False)
+    app.run(host="0.0.0.0", port=port, debug=False, use_reloader=False)

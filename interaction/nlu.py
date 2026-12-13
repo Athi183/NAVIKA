@@ -4,13 +4,19 @@ import os
 import re
 
 from dotenv import load_dotenv
-from langchain_groq import ChatGroq
+try:
+    from .chat_model import create_chat_model
+except ImportError:
+    from chat_model import create_chat_model
 
 # Shares the GROQ_API_KEY already configured for the RAG module (Member
 # 2's) rather than duplicating the secret in a second .env file — both
 # are the same college project's key, and load_dotenv() run from this
 # directory wouldn't otherwise find one two folders over.
 load_dotenv(os.path.join(os.path.dirname(__file__), "..", "rag", ".env"))
+if os.environ.get("NAVIKA_OFFLINE_MODE", "false").strip().lower() in {"1", "true", "yes", "on"}:
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
 
 # ==========================================
@@ -264,7 +270,7 @@ VALID_INTENTS = set(INTENT_KEYWORDS) | {"unknown"}
 # classification call silently lands Malayalam questions on an
 # English-only fallback. Quota re-verified recovered with 3 consecutive
 # real-sized calls before reverting.
-_llm = ChatGroq(
+_llm = create_chat_model(
     model="qwen/qwen3.8-27b",
     temperature=0,
     max_tokens=300,

@@ -64,6 +64,7 @@ export default function Assistant() {
   ])
   const [loading, setLoading] = useState(false)
   const [facultyDirectory, setFacultyDirectory] = useState([])
+  const [facultyStatus, setFacultyStatus] = useState('loading') // 'loading' | 'ready' | 'failed'
   // The faculty member currently shown in the centered flashcard popup
   // (see FacultyFlashcard), or null when it's closed.
   const [facultyCard, setFacultyCard] = useState(null)
@@ -73,6 +74,7 @@ export default function Assistant() {
   const [isSampleQuestionsOpen, setIsSampleQuestionsOpen] = useState(false)
   const [voiceStatus, setVoiceStatus] = useState('')
   const [isListening, setIsListening] = useState(false)
+  const [voiceDraftPending, setVoiceDraftPending] = useState(false)
   // Which language the mic listens for — has to be chosen up front,
   // unlike typed text: a speech recognizer needs to know what language
   // to expect *before* it starts listening, it can't detect that from
@@ -102,8 +104,13 @@ export default function Assistant() {
   // it's a stable list until the site is re-crawled and the backend
   // restarted, so there's nothing to gain from re-fetching it on every
   // search.
+  const loadFacultyDirectory = () => getFacultyDirectory().then((faculty) => {
+    setFacultyDirectory(faculty)
+    setFacultyStatus(faculty.length > 0 ? 'ready' : 'failed')
+  })
+
   useEffect(() => {
-    getFacultyDirectory().then(setFacultyDirectory)
+    loadFacultyDirectory()
   }, [])
 
   // Single toggle shared by the header "Voice response" button and every
@@ -133,6 +140,8 @@ export default function Assistant() {
 
     setMessages((current) => [...current, { id: nextMessageId.current++, speaker: 'USER', text: trimmed, timestamp: createTimestamp() }])
     setQuery('')
+    setVoiceDraftPending(false)
+    setVoiceStatus('')
     setLoading(true)
 
     const response = await askNavika(trimmed)
@@ -189,6 +198,9 @@ export default function Assistant() {
       return
     }
 
+    // The browser reports "ended" right after an error; the error stays on screen.
+    let voiceFailed = false
+    let voiceTranscriptCaptured = false
     const result = voiceControls.startVoiceInput({
       lang: inputLang,
       onStart: () => {
@@ -201,11 +213,14 @@ export default function Assistant() {
         // generates natively rather than a hardcoded string here).
         setVoiceStatus(`Listening for ${inputLang === 'ml' ? 'Malayalam' : 'English'}... (press the mic again to stop)`)
       },
-      // Live captioning only — this fires repeatedly while the user is
-      // still mid-sentence, so it must never itself trigger handleAsk.
-      onInterimResult: (transcript) => setQuery(transcript),
-      // Fires once per complete sentence (see chatApi.js) — this is the
-      // only place a voice question actually gets submitted.
+      // Live captions are drafts too. They may fill the input, but never
+      // submit automatically or through Enter while voice text is pending.
+      onInterimResult: (transcript) => {
+        setQuery(transcript)
+        setVoiceDraftPending(true)
+      },
+      // A complete utterance becomes an editable draft. Sending is a
+      // separate, explicit action through the Ask NAVIKA button.
       onResult: (transcript) => {
         const cleanedTranscript = transcript.trim()
         if (!cleanedTranscript || cleanedTranscript === lastVoiceTranscriptRef.current) {
@@ -220,20 +235,26 @@ export default function Assistant() {
         // English answer back to a Malayalam question.
         if (inputLang === 'ml' && !MALAYALAM_SCRIPT_PATTERN.test(cleanedTranscript)) {
           lastVoiceTranscriptRef.current = cleanedTranscript
+          voiceTranscriptCaptured = true
           setQuery(cleanedTranscript)
-          setVoiceStatus("Didn't catch that in Malayalam — try speaking again, or edit the text below before sending.")
+          setVoiceDraftPending(true)
+          setVoiceStatus("This transcript may not be Malayalam. Review or edit it, then click ASK NAVIKA to send.")
           return
         }
 
         lastVoiceTranscriptRef.current = cleanedTranscript
+        voiceTranscriptCaptured = true
         setQuery(cleanedTranscript)
-        setVoiceStatus('Voice captured and sent to NAVIKA.')
-        handleAsk(cleanedTranscript)
+        setVoiceDraftPending(true)
+        setVoiceStatus('Voice captured. Review or edit the text, then click ASK NAVIKA to send.')
       },
-      onError: (message) => setVoiceStatus(message),
+      onError: (message) => {
+        voiceFailed = true
+        setVoiceStatus(message)
+      },
       onEnd: () => {
         setIsListening(false)
-        setVoiceStatus('Voice input stopped. Press the mic again to keep speaking.')
+        if (!voiceFailed && !voiceTranscriptCaptured) setVoiceStatus('Voice input stopped. No complete transcript was captured; press the mic to try again.')
       },
     })
 
@@ -296,6 +317,17 @@ export default function Assistant() {
         {focusFacultySearch && (
           <FacultySearch faculty={facultyDirectory} onSelect={handleFacultySelect} autoFocus={focusFacultySearch} />
         )}
+        {focusFacultySearch && facultyStatus === 'loading' && (
+          <p className="mb-4 rounded-xl bg-slate-100 p-3 text-sm font-semibold text-slate-600">Loading the teacher list…</p>
+        )}
+        {focusFacultySearch && facultyStatus === 'failed' && (
+          <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border-[3px] border-ink-900 bg-amber-50 p-4">
+            <p className="font-semibold text-amber-900">The teacher list could not load. The NAVIKA server may not be running.</p>
+            <button type="button" onClick={() => { setFacultyStatus('loading'); loadFacultyDirectory() }} className="rounded-xl border-[3px] border-ink-900 bg-white px-4 py-2 font-bold text-ink-900">
+              Try again
+            </button>
+          </div>
+        )}
 
         <div className="mb-4">
           <button
@@ -339,7 +371,17 @@ export default function Assistant() {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') handleAsk()
+                if (event.key !== 'Enter') return
+                if (isListening) {
+                  event.preventDefault()
+                  return
+                }
+                if (voiceDraftPending) {
+                  event.preventDefault()
+                  setVoiceStatus('Click ASK NAVIKA to send the voice transcript after reviewing it.')
+                  return
+                }
+                handleAsk()
               }}
               placeholder="Ask something about the campus..."
               className="flex-1 rounded-xl border-[3px] border-ink-900 bg-white px-4 py-3 text-sm text-ink-900 outline-none placeholder:text-slate-400"

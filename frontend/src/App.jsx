@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route, useNavigate, useLocation } from 'react-router-dom'
 import Header from './components/layout/Header'
 import Home from './pages/Home'
@@ -9,11 +9,15 @@ import Placements from './pages/Placements'
 import Admissions from './pages/Admissions'
 import Departments from './pages/Departments'
 import PhoneRoute from './pages/PhoneRoute'
+import StaffClosures from './pages/StaffClosures'
+import SplashIntro from './components/SplashIntro'
 
 function AppShell() {
   const navigate = useNavigate()
   const location = useLocation()
   const [activeTab, setActiveTab] = useState('Home')
+  const [showSplash, setShowSplash] = useState(() => location.pathname === '/')
+  const finishSplash = useCallback(() => setShowSplash(false), [])
 
   useEffect(() => {
     if (location.pathname === '/') setActiveTab('Home')
@@ -32,6 +36,8 @@ function AppShell() {
   if (location.pathname === '/mobile-route') return <MobileRoute />
   // QR hand-off from the kiosk: phone-only page, no header or other tabs.
   if (location.pathname === '/route') return <PhoneRoute />
+  // Staff: closed corridors, stairs and lifts, and the emergency switch.
+  if (location.pathname === '/staff/closures') return <StaffClosures />
 
   return (
     <div className="min-h-screen bg-cream-50 text-ink-900">
@@ -59,6 +65,7 @@ function AppShell() {
           />
         </Routes>
       </main>
+      {showSplash && location.pathname === '/' && <SplashIntro onFinish={finishSplash} />}
     </div>
   )
 }

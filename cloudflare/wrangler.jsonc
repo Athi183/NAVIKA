@@ -1,0 +1,40 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "navika-campus",
+  "main": "./src/index.js",
+  "compatibility_date": "2026-12-12",
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "../frontend/dist/",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "containers": [
+    {
+      "class_name": "NavikaApiContainer",
+      "image": "../Dockerfile",
+      "max_instances": 1,
+      "instance_type": "standard-3",
+      "observability": {
+        "enabled": true
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "NAVIKA_API",
+        "class_name": "NavikaApiContainer"
+      }
+    ]
+  },
+  "exports": {
+    "NavikaApiContainer": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  }
+}

@@ -150,9 +150,10 @@ def _load_malayalam_model():
     if _malayalam_model is None:
         from transformers import VitsModel, AutoTokenizer
 
-        _malayalam_model = VitsModel.from_pretrained(_MALAYALAM_MODEL_ID)
+        offline = os.environ.get("NAVIKA_OFFLINE_MODE", "false").strip().lower() in {"1", "true", "yes", "on"}
+        _malayalam_model = VitsModel.from_pretrained(_MALAYALAM_MODEL_ID, local_files_only=offline)
         _malayalam_model.eval()
-        _malayalam_tokenizer = AutoTokenizer.from_pretrained(_MALAYALAM_MODEL_ID)
+        _malayalam_tokenizer = AutoTokenizer.from_pretrained(_MALAYALAM_MODEL_ID, local_files_only=offline)
     return _malayalam_model, _malayalam_tokenizer
 
 

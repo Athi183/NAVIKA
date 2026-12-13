@@ -4,6 +4,7 @@ from __future__ import annotations
 import difflib
 import re
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 try:
@@ -34,7 +35,7 @@ def find_places(question: str, database_path: Path = DATABASE_PATH) -> list[dict
     query = _normalize(question or "")
     if not query or not database_path.is_file():
         return []
-    with sqlite3.connect(database_path) as connection:
+    with closing(sqlite3.connect(database_path)) as connection:
         connection.row_factory = sqlite3.Row
         places = [dict(row) for row in connection.execute("SELECT * FROM places")]
         aliases = [dict(row) for row in connection.execute("SELECT * FROM aliases")]
@@ -46,24 +47,47 @@ def find_places(question: str, database_path: Path = DATABASE_PATH) -> list[dict
         if matches:
             return matches[:3]
 
-    alias_matches = [item for item in aliases if _whole_word(item["alias"], query)]
-    alias_matches.sort(key=lambda item: len(item["alias"]), reverse=True)
-    for alias in alias_matches:
-        if alias["place_id"]:
-            target = next((place for place in places if place["place_id"] == alias["place_id"]), None)
-            if target:
-                return [target]
-        if alias["category"] == "toilet":
-            return [NEAREST_TOILET.copy()]
-        if alias["category"]:
-            category_matches = [place for place in places if place["category"] == alias["category"]]
-            if category_matches:
-                return category_matches[:3]
+    if _whole_word("nearest toilet", query):
+        return [NEAREST_TOILET.copy()]
 
     named = [place for place in places if _whole_word(_normalize(place["name"]), query)]
     named.sort(key=lambda place: len(_normalize(place["name"])), reverse=True)
     if named:
-        return named[:3]
+        # Suppress shorter labels nested inside a more specific match, e.g.
+        # "Principal" when the question explicitly says "Vice Principal".
+        specific = [
+            place for place in named
+            if not any(
+                len(_normalize(other["name"])) > len(_normalize(place["name"]))
+                and _whole_word(_normalize(place["name"]), _normalize(other["name"]))
+                for other in named
+            )
+        ]
+        return specific[:3]
+
+    alias_matches = [item for item in aliases if _whole_word(item["alias"], query)]
+    alias_matches.sort(key=lambda item: len(item["alias"]), reverse=True)
+    if alias_matches:
+        # A specific alias such as "main library" must win over the shorter
+        # generic "library" alias. Multiple rows for that same best alias
+        # intentionally represent multi-floor or multi-location choices.
+        best_alias = alias_matches[0]["alias"]
+        best_matches = [item for item in alias_matches if item["alias"] == best_alias]
+        targets = []
+        for alias in best_matches:
+            if alias["place_id"]:
+                target = next((place for place in places if place["place_id"] == alias["place_id"]), None)
+                if target and target not in targets:
+                    targets.append(target)
+            elif alias["category"] == "toilet":
+                return [NEAREST_TOILET.copy()]
+            elif alias["category"]:
+                category_matches = [place for place in places if place["category"] == alias["category"]]
+                for target in category_matches:
+                    if target not in targets:
+                        targets.append(target)
+        if targets:
+            return targets[:3]
 
     # Compare meaningful query tokens individually so a misspelling in a
     # longer question ("where is the libary") can still match a name/alias.
@@ -95,6 +119,9 @@ def format_place_context(places: list[dict]) -> str:
     for place in places:
         if place["place_id"] == "nearest-toilet":
             facts.append("A washroom request can be routed to the nearest toilet selected by the kiosk navigation system.")
+            continue
+        if place.get("floor_key") == "site":
+            facts.append(f"{place['name']} is marked as an outdoor campus destination in the campus navigation map.")
             continue
         facts.append(
             f"{place['name']} is on the {place['floor_name']} of {place['building']}"

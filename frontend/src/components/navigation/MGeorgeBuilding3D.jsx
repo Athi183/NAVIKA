@@ -2,10 +2,14 @@ import { Suspense, useCallback, useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Billboard, Html, Line, OrbitControls, Text, useGLTF, useTexture } from '@react-three/drei'
-import { NAV_BLUE, NAV_BLUE_EDGE, NAV_WALKED, cumulativeLengths, routeProgress } from './navigationStyle'
-import { levelOf as levelOfFloor } from '../../services/mgeorgeRoute'
+import { CLOSED_RED, EXIT_GREEN, EXIT_GREEN_EDGE, NAV_BLUE, NAV_BLUE_EDGE, NAV_SPEED_MPS, NAV_WALKED, cumulativeLengths, pointAlong, routeProgress } from './navigationStyle'
+import { levelOf as levelOfFloor, terrainHeight } from '../../services/mgeorgeRoute'
+import { sceneSun, sunMoment } from '../../services/campusSun'
 import VerticalCores from './VerticalCores'
 import CampusBlocks from './CampusBlocks'
+import CampusOsmLayer from './CampusOsmLayer'
+import CampusGround from './CampusGround'
+import { lampSpots } from './campusLamps'
 
 // Same look as the Ramanujan viewer (ramanujan-viewer/src/App.tsx): dark scene,
 // extruded brick walls, room floors coloured by type, floating labels.
@@ -192,7 +196,7 @@ function WalkingPerson({ personRef, limbRef, scale = PERSON_SCALE }) {
 }
 
 /** Route through the stacked floors with a person walking it; `points` are 3D scene points. */
-function WalkingRoute({ points, personScale }) {
+function WalkingRoute({ points, personScale, colour = NAV_BLUE, edgeColour = NAV_BLUE_EDGE, travelledRef = null }) {
   const walkedRef = useRef()
   const personRef = useRef()
   const limbs = useRef({})
@@ -205,7 +209,9 @@ function WalkingRoute({ points, personScale }) {
     return { edge: raised(0), main: raised(0.02), walked: raised(0.04) }
   }, [points])
   useFrame(({ clock }) => {
-    const progress = routeProgress(points, cumulative, clock.getElapsedTime())
+    // During a flythrough the walker keeps pace with the camera instead of the looping preview.
+    const flown = travelledRef?.current
+    const progress = routeProgress(points, cumulative, flown == null ? clock.getElapsedTime() : flown / NAV_SPEED_MPS)
     // The grey line is one dash as long as the distance walked, then a gap.
     const material = walkedRef.current?.material
     if (material) {
@@ -232,16 +238,16 @@ function WalkingRoute({ points, personScale }) {
   })
   return <>
     {/* Drawn over everything so floors above never hide the way. */}
-    <Line points={edge} color={NAV_BLUE_EDGE} lineWidth={14} depthTest={false} transparent renderOrder={10} />
-    <Line points={main} color={NAV_BLUE} lineWidth={8} depthTest={false} transparent renderOrder={11} />
+    <Line points={edge} color={edgeColour} lineWidth={14} depthTest={false} transparent renderOrder={10} />
+    <Line points={main} color={colour} lineWidth={8} depthTest={false} transparent renderOrder={11} />
     <Line ref={walkedRef} points={walked} color={NAV_WALKED} lineWidth={8} dashed dashSize={0.001} gapSize={1e6} depthTest={false} transparent renderOrder={12} />
     <WalkingPerson personRef={personRef} limbRef={limbRef} scale={personScale} />
   </>
 }
 
 /** The whole route, faint, under the step being walked (follow mode). */
-function RouteOutline({ legs }) {
-  return legs.map((points, index) => <Line key={index} points={points} color={NAV_BLUE} lineWidth={5} opacity={0.4} depthTest={false} transparent renderOrder={9} />)
+function RouteOutline({ legs, colour = NAV_BLUE }) {
+  return legs.map((points, index) => <Line key={index} points={points} color={colour} lineWidth={5} opacity={0.4} depthTest={false} transparent renderOrder={9} />)
 }
 
 /**
@@ -279,47 +285,188 @@ function FollowCamera({ points }) {
   return null
 }
 
-/** Campus paths as a texture: walkable cells light grey on a green ground. */
-function SiteGround({ site, onPick, onPickPoint, labelSize = 2.4, labelLift = 0, hidden = new Set() }) {
-  const mask = site.mask
-  const texture = useMemo(() => {
-    const data = new Uint8Array(mask.rows * mask.cols * 4)
-    for (let i = 0; i < mask.rows * mask.cols; i += 1) {
-      const on = (mask.bytes[i >> 3] >> (7 - (i & 7))) & 1
-      data.set(on ? [205, 211, 220, 255] : [0, 0, 0, 0], i * 4)
+/**
+ * Closed places (applyClosures): a pulsing red fence around each, with "Closed"
+ * above it, on the floors in view. `visible(floor)` says whether a floor is drawn.
+ */
+function ClosureMarks({ closures, visible, levelY, ground }) {
+  const fences = useRef([])
+  const marks = closures.flatMap((closure) => closure.marks.filter((mark) => visible(mark.floor)).map((mark) => ({ ...mark, id: `${closure.id}-${mark.floor}` })))
+  useFrame(({ clock }) => {
+    const pulse = 0.5 + 0.5 * Math.sin(clock.getElapsedTime() * 4)
+    for (const mesh of fences.current) if (mesh) mesh.material.opacity = 0.3 + 0.4 * pulse
+  })
+  return marks.map((mark, index) => <group key={mark.id} position={xz(mark.xy, levelY(mark.floor) + (mark.floor === 'site' ? ground(mark.xy) : 0))}>
+    <mesh ref={(node) => { fences.current[index] = node }} position={[0, 1.3, 0]} renderOrder={13}>
+      <cylinderGeometry args={[mark.radius, mark.radius, 2.6, 40, 1, true]} />
+      <meshBasicMaterial color={CLOSED_RED} transparent opacity={0.5} side={THREE.DoubleSide} depthWrite={false} />
+    </mesh>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.3, 0]} renderOrder={13}>
+      <circleGeometry args={[mark.radius, 40]} />
+      <meshBasicMaterial color={CLOSED_RED} transparent opacity={0.3} depthWrite={false} />
+    </mesh>
+    <Billboard position={[0, 4, 0]}>
+      <Text font={LABEL_FONT} fontSize={1.4} color="#ffffff" outlineWidth={0.1} outlineColor="#7F1D1D" anchorX="center" anchorY="middle">Closed</Text>
+    </Billboard>
+  </group>)
+}
+
+const FLY_SECONDS = 18 // the whole route takes about this long...
+const FLY_SPEED_MPS = { min: 5, max: 12 } // ...within these speeds
+const CHASE_BACK_M = 11
+const CHASE_UP_M = 7
+const LOOK_AHEAD_M = 8
+const FLY_PERSON_SCALE = 1.3 // near life size, so the walker does not fill the view up close
+
+/**
+ * Route flythrough: the camera follows just behind and above the walker along
+ * the whole route (turns, stairs and lifts, the bridge), then returns to where
+ * it was and calls `onEnd`. The orbit controls are switched off meanwhile (see `enabled` below).
+ */
+function Flythrough({ points, travelledRef, onEnd }) {
+  const camera = useThree((state) => state.camera)
+  const controls = useThree((state) => state.controls)
+  const cumulative = useMemo(() => cumulativeLengths(points), [points])
+  const run = useRef(null)
+  const ended = useRef(onEnd)
+  useEffect(() => {
+    ended.current = onEnd
+  })
+  useEffect(() => {
+    if (!controls) return undefined
+    run.current = { travelled: 0, phase: 'fly', clock: 0, direction: new THREE.Vector3(0, 0, -1), saved: { position: camera.position.clone(), target: controls.target.clone() } }
+    return () => {
+      travelledRef.current = null
     }
-    const tex = new THREE.DataTexture(data, mask.cols, mask.rows, THREE.RGBAFormat)
-    tex.colorSpace = THREE.SRGBColorSpace
-    tex.magFilter = THREE.LinearFilter
-    tex.needsUpdate = true
-    return tex
-  }, [mask])
-  const width = mask.cols * mask.cell_m
-  const depth = mask.rows * mask.cell_m
-  const centre = [mask.origin_xy[0] + width / 2, mask.origin_xy[1] + depth / 2]
+  }, [camera, controls, travelledRef])
+  useFrame((_, delta) => {
+    const state = run.current
+    if (!state || !controls) return
+    const total = cumulative.at(-1)
+    const k = 1 - Math.exp(-delta * 4)
+    if (state.phase === 'fly') {
+      const speed = Math.min(FLY_SPEED_MPS.max, Math.max(FLY_SPEED_MPS.min, total / FLY_SECONDS))
+      state.travelled = Math.min(total, state.travelled + speed * delta)
+      travelledRef.current = state.travelled
+      const here = new THREE.Vector3(...pointAlong(points, cumulative, state.travelled))
+      const ahead = new THREE.Vector3(...pointAlong(points, cumulative, state.travelled + LOOK_AHEAD_M))
+      // Facing the way the route goes; kept while riding a lift or on the stairs (straight up or down).
+      const flat = new THREE.Vector3(ahead.x - here.x, 0, ahead.z - here.z)
+      if (flat.length() > 0.5) state.direction.lerp(flat.normalize(), k * 1.5).normalize()
+      const position = here.clone().addScaledVector(state.direction, -CHASE_BACK_M).add(new THREE.Vector3(0, CHASE_UP_M, 0))
+      const target = here.clone().addScaledVector(state.direction, LOOK_AHEAD_M).add(new THREE.Vector3(0, 0.5, 0))
+      camera.position.lerp(position, k)
+      controls.target.lerp(target, k)
+      camera.lookAt(controls.target)
+      if (state.travelled >= total) state.phase = 'arrived'
+    } else {
+      state.clock += delta
+      // A moment at the destination, then back to the overview.
+      if (state.phase === 'arrived' && state.clock > 1.5) { state.phase = 'return'; state.clock = 0 }
+      if (state.phase === 'return') {
+        camera.position.lerp(state.saved.position, k)
+        controls.target.lerp(state.saved.target, k)
+        camera.lookAt(controls.target)
+        if (state.clock > 1.4) {
+          run.current = null
+          travelledRef.current = null
+          controls.update()
+          ended.current?.()
+        }
+      }
+    }
+  })
+  return null
+}
+
+// Whole-campus view: a hazy tropical sky, and the same haze over the distance,
+// so the campus sits in a landscape instead of floating on a board.
+const HAZE = '#C9D9E3'
+const SKY_TOP = '#5B8FC7'
+const NIGHT_HAZE = '#1A2230'
+const NIGHT_SKY_TOP = '#060B16'
+
+/** A sky dome fading from haze at the horizon to blue (or, at night, near black) overhead; not fogged. */
+function SkyDome({ night = false }) {
+  const geometry = useMemo(() => {
+    const sphere = new THREE.SphereGeometry(9000, 32, 16)
+    const haze = new THREE.Color(night ? NIGHT_HAZE : HAZE)
+    const top = new THREE.Color(night ? NIGHT_SKY_TOP : SKY_TOP)
+    const colours = []
+    const position = sphere.attributes.position
+    for (let i = 0; i < position.count; i += 1) {
+      const up = Math.max(0, position.getY(i) / 9000)
+      const colour = haze.clone().lerp(top, Math.pow(up, 0.6))
+      colours.push(colour.r, colour.g, colour.b)
+    }
+    sphere.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3))
+    return sphere
+  }, [night])
+  return <mesh geometry={geometry} renderOrder={-1}>
+    <meshBasicMaterial vertexColors side={THREE.BackSide} fog={false} depthWrite={false} />
+  </mesh>
+}
+
+/** The haze, kept just beyond the campus however far the visitor zooms out. */
+function CampusHaze({ span, colour = HAZE }) {
+  const fog = useRef()
+  const controls = useThree((state) => state.controls)
+  useFrame(({ camera }) => {
+    if (!fog.current || !controls) return
+    const distance = camera.position.distanceTo(controls.target)
+    fog.current.near = distance + span * 0.45
+    fog.current.far = distance + span * 2.2
+  })
+  return <fog ref={fog} attach="fog" args={[colour, span * 1.5, span * 3]} />
+}
+
+/**
+ * Street lamps along the campus paths (campusLamps.js): posts by day, glowing
+ * heads at night. Two instanced meshes for all of them.
+ */
+function StreetLamps({ graph, ground, night }) {
+  const spots = useMemo(() => lampSpots(graph), [graph])
+  const poles = useRef()
+  const heads = useRef()
+  useEffect(() => {
+    const matrix = new THREE.Matrix4()
+    spots.forEach(([x, y], index) => {
+      const base = ground([x, y])
+      poles.current.setMatrixAt(index, matrix.makeTranslation(x, base + 2.6, -y))
+      heads.current.setMatrixAt(index, matrix.makeTranslation(x, base + 5.25, -y))
+    })
+    for (const mesh of [poles.current, heads.current]) {
+      mesh.instanceMatrix.needsUpdate = true
+      mesh.computeBoundingSphere()
+    }
+  }, [spots, ground])
   return <group>
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={xz(centre, -0.08)}>
-      <planeGeometry args={[width + 40, depth + 40]} />
-      <meshStandardMaterial color="#2f4a36" roughness={1} />
-    </mesh>
-    {/* DataTexture rows run south to north, matching the plane's +Y = north. */}
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={xz(centre, -0.04)} onClick={pointPicker(onPickPoint, 'site')}>
-      <planeGeometry args={[width, depth]} />
-      <meshStandardMaterial map={texture} transparent alphaTest={0.5} roughness={1} />
-    </mesh>
-    <Suspense fallback={null}>
-      {site.graph.destinations.filter((place) => !hidden.has(place.name)).map((place) => <group key={place.id}>
-        <mesh position={xz(place.xy, 1.5)}><cylinderGeometry args={[0.8, 0.8, 3, 16]} /><meshStandardMaterial color="#F6D878" /></mesh>
-        <Billboard position={xz(place.xy, 4 + labelSize * 1.5 + labelLift)}>
-          <Text font={LABEL_FONT} fontSize={labelSize} color="#ffffff" outlineWidth={labelSize * 0.06} outlineColor={BACKGROUND} maxWidth={labelSize * 12} textAlign="center" anchorX="center" anchorY="middle"
-            onClick={onPick ? (event) => { event.stopPropagation(); onPick({ ...place, floor: 'site', floorName: 'Outside (campus)' }) } : undefined}>
-            {/* Short form on the map: "Basketball Court", not the full arena name. */}
-            {place.name.replace(/\s*\(.*\)$/, '')}
-          </Text>
-        </Billboard>
-      </group>)}
-    </Suspense>
+    <instancedMesh ref={poles} args={[undefined, undefined, spots.length]}>
+      <cylinderGeometry args={[0.07, 0.1, 5.2, 6]} />
+      <meshStandardMaterial color="#4A4F57" metalness={0.5} roughness={0.5} />
+    </instancedMesh>
+    <instancedMesh ref={heads} args={[undefined, undefined, spots.length]}>
+      <boxGeometry args={[0.55, 0.18, 0.32]} />
+      <meshStandardMaterial color={night ? '#FFE2B0' : '#C9CDD2'} emissive={night ? '#FFC277' : '#000000'} emissiveIntensity={night ? 1.6 : 0} />
+    </instancedMesh>
   </group>
+}
+
+/** Campus paths as a texture: walkable cells light grey on a green ground. */
+/** Campus places outside: a marker post and a name, standing on the ground (`ground(xy)` = its height). */
+function SiteGround({ site, onPick, ground, labelSize = 2.4, labelLift = 0, hidden = new Set() }) {
+  return <Suspense fallback={null}>
+    {site.graph.destinations.filter((place) => !hidden.has(place.name)).map((place) => <group key={place.id} position={[0, ground(place.xy), 0]}>
+      <mesh position={xz(place.xy, 1.5)}><cylinderGeometry args={[0.8, 0.8, 3, 16]} /><meshStandardMaterial color="#F6D878" /></mesh>
+      <Billboard position={xz(place.xy, 4 + labelSize * 1.5 + labelLift)}>
+        <Text font={LABEL_FONT} fontSize={labelSize} color="#ffffff" outlineWidth={labelSize * 0.06} outlineColor={BACKGROUND} maxWidth={labelSize * 12} textAlign="center" anchorX="center" anchorY="middle"
+          onClick={onPick ? (event) => { event.stopPropagation(); onPick({ ...place, floor: 'site', floorName: 'Outside (campus)' }) } : undefined}>
+          {/* Short form on the map: "Basketball Court", not the full arena name. */}
+          {place.name.replace(/\s*\(.*\)$/, '')}
+        </Text>
+      </Billboard>
+    </group>)}
+  </Suspense>
 }
 
 function LocationDot({ position }) {
@@ -391,8 +538,13 @@ function FitToScreen({ centre, width, depth }) {
  * `zoom` ({ kind: 'in' | 'out' }, a new object per press) zooms the camera.
  * `massing` draws the campus overview: every building as solid storeys at
  * real height (pass no `floors`); `onPickBuilding(name)` reports a tap on one.
+ * `live` ({ floor, xy, accuracy } in metres) draws the visitor's tracked position
+ * on that floor or, with floor 'site', outside.
+ * `flythrough` (a new object per press) flies the camera along the whole route,
+ * calling `onFlythroughEnd` when back. `sunAt` ('HH:MM') lights the campus view for that time of day. An evacuation route (route.evacuate) is
+ * drawn green; closures in the model (applyClosures) are drawn as red fences.
  */
-export default function MGeorgeBuilding3D({ model, floors, labelFloors = floors, route = null, destination = null, onPick = null, onPickPoint = null, focus = null, showSite = false, follow = null, zoom = null, massing = false, onPickBuilding = null }) {
+export default function MGeorgeBuilding3D({ model, floors, labelFloors = floors, route = null, destination = null, onPick = null, onPickPoint = null, focus = null, showSite = false, follow = null, zoom = null, massing = false, onPickBuilding = null, live = null, flythrough = null, onFlythroughEnd = null, sunAt = null }) {
   // Floors of both buildings, stacked by height: Ramanujan stands lower, so its
   // Second Floor ('R2', stack_level 3) is level with M. George's Third Floor
   // and the bridge between them is flat.
@@ -415,7 +567,9 @@ export default function MGeorgeBuilding3D({ model, floors, labelFloors = floors,
   const centre = [(area.minX + area.maxX) / 2, height / 2, -(area.minY + area.maxY) / 2]
   const span = Math.max(area.maxX - area.minX, (area.maxY - area.minY) * 1.6) + height * 0.8
   const wallHeight = route ? ROUTE_WALL_HEIGHT : WALL_HEIGHT
-  const lift = useCallback((floor, [x, y]) => [x, Math.max(0, levels.indexOf(storey(floor))) * FLOOR_GAP + 0.2, -y], [levels, storey])
+  // Height of the campus ground outside (0 = the main entrance) once the terrain is measured.
+  const ground = useCallback((xy) => terrainHeight(model.terrain, xy), [model.terrain])
+  const lift = useCallback((floor, [x, y]) => [x, Math.max(0, levels.indexOf(storey(floor))) * FLOOR_GAP + 0.2 + (floor === 'site' ? ground([x, y]) : 0), -y], [levels, storey, ground])
   const routePoints = useMemo(() => route && !follow
     ? route.legs.flatMap((leg) => leg.points.map((point) => lift(leg.floor, point)))
     : null, [route, follow, lift])
@@ -430,6 +584,16 @@ export default function MGeorgeBuilding3D({ model, floors, labelFloors = floors,
     return points.length > 1 ? points : [points[0], points[0]]
   }, [follow, lift])
   const pin = destination ? destination.entrance_xy || destination.xy : null
+  // Whole-campus view: what CampusGround needs for shadows (kept stable so the ground is painted once).
+  // The real sun over MITS right now (or `?sun=HH:MM`), set once when the view opens.
+  // `sunAt` ('HH:MM', Indian time) picks the time of day; else now, or ?sun= in the address.
+  const sun = useMemo(() => sceneSun(model.osm?.geo, sunAt ? sunMoment(`?sun=${sunAt}`) : sunMoment()), [model.osm, sunAt])
+  const campusSun = sun.offset
+  // After sunset: a night sky, moonlight, lit windows and street lamps (campus view only).
+  const night = massing && sun.night
+  const campusSurroundings = useMemo(() => (massing ? { massing: model.massing, siteLevel, sun: campusSun, night } : null), [massing, model.massing, siteLevel, campusSun, night])
+  // How far along the route the flythrough is (null when not flying).
+  const flown = useRef(null)
   // Campus labels for buildings that are drawn in full (Ramanujan) would only duplicate them.
   const hiddenSiteLabels = useMemo(() => new Set(model.floors.filter((floor) => floor.graph.building !== 'M. George Block').map((floor) => floor.graph.building)), [model])
   // Whole building: an angled overview like the Ramanujan viewer. Route: straight on, centred.
@@ -446,18 +610,35 @@ export default function MGeorgeBuilding3D({ model, floors, labelFloors = floors,
           ? [centre[0] + span * 0.42, centre[1] + span * 0.42, centre[2]]
           : [centre[0], centre[1] + span * 0.42, centre[2] + span * 0.55]
 
-  return <Canvas camera={{ position: camera, fov: 50 }} gl={{ antialias: true }}>
-    <color attach="background" args={[BACKGROUND]} />
-    <ambientLight intensity={0.9} />
-    <directionalLight position={[centre[0] + 20, 80, centre[2] + 30]} intensity={1.25} />
+  // Credits for the outdoor data, wherever the campus ground is drawn.
+  const credits = showSite ? [model.osm?.attribution, model.terrain?.attribution].filter(Boolean).join(' · ') : ''
+  return <div className="relative h-full w-full"><Canvas camera={{ position: camera, fov: 50, ...(massing ? { near: 1, far: 20000 } : {}) }} gl={{ antialias: true }}>
+    <color attach="background" args={[massing ? (night ? NIGHT_HAZE : HAZE) : BACKGROUND]} />
+    {massing && <>
+      <CampusHaze span={span} colour={night ? NIGHT_HAZE : HAZE} />
+      <SkyDome night={night} />
+    </>}
+    <ambientLight intensity={night ? 0.32 : 0.9} color={night ? '#8EA2C8' : '#ffffff'} />
+    {night
+      ? <directionalLight position={[centre[0] - 40, 90, centre[2] - 30]} intensity={0.35} color="#AFC3EE" />
+      : massing
+      ? <directionalLight position={[centre[0] + campusSun[0], campusSun[1], centre[2] + campusSun[2]]} intensity={1.35} />
+      : <directionalLight position={[centre[0] + 20, 80, centre[2] + 30]} intensity={1.25} />}
     {!showSite && <gridHelper args={[180, 90, '#3b3b44', '#2c2c33']} position={[centre[0], -0.3, centre[2]]} />}
-    {showSite && model.site && <group position={[0, levelY(siteLevel), 0]}><SiteGround site={model.site} onPick={onPick} onPickPoint={onPickPoint} labelSize={route ? 2.4 : massing ? 3.4 : 6} labelLift={massing ? 8 : 0} hidden={hiddenSiteLabels} /></group>}
+    {showSite && model.site && <group position={[0, levelY(siteLevel), 0]}>
+      <CampusGround site={model.site} osm={model.osm} terrain={model.terrain} onClick={pointPicker(onPickPoint, 'site')}
+        surroundings={massing ? campusSurroundings : null} />
+      <SiteGround site={model.site} onPick={onPick} ground={ground} labelSize={route ? 2.4 : massing ? 3.4 : 6} labelLift={massing ? 8 : 0} hidden={hiddenSiteLabels} />
+    </group>}
 
     {shown.map((number) => <group key={number} position={[0, levelY(number), 0]}>
       <FloorModel floor={model.byFloor.get(number)} wallHeight={wallHeight} showLabels={labelFloors.includes(number)}
         highlightId={destination?.floor === number ? destination.id : null} onPick={onPick} onPickPoint={onPickPoint} labelScale={route ? 1 : 1.6} />
     </group>)}
-    {massing && model.massing && <CampusBlocks massing={model.massing} siteLevel={siteLevel} bridges={model.bridges} onPickBuilding={onPickBuilding} />}
+    {massing && model.massing && <CampusBlocks massing={model.massing} siteLevel={siteLevel} bridges={model.bridges} onPickBuilding={onPickBuilding} night={night} />}
+    {massing && model.site && <group position={[0, levelY(siteLevel), 0]}><StreetLamps graph={model.site.graph} ground={ground} night={night} /></group>}
+    {massing && model.osm && <CampusOsmLayer osm={model.osm} ground={ground} night={night}
+      onPickPlace={onPick ? (id) => { const place = model.destinations.find((item) => item.id === id); if (place) onPick(place) } : null} />}
 
     {shown.length > 1 && <VerticalCores model={model} floors={shown} levelY={levelY} highlight={usedShafts} />}
 
@@ -471,17 +652,31 @@ export default function MGeorgeBuilding3D({ model, floors, labelFloors = floors,
       </Html>
     </>}
 
-    {routePoints && routePoints.length > 1 && <WalkingRoute points={routePoints} />}
-    {outline && <RouteOutline legs={outline} />}
-    {stretch && <WalkingRoute points={stretch} personScale={FOLLOW_PERSON_SCALE} />}
+    {live && (live.floor === 'site' ? showSite : shown.includes(live.floor)) && <>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={xz(live.xy, levelY(live.floor === 'site' ? siteLevel : live.floor) + 0.3 + (live.floor === 'site' ? ground(live.xy) : 0))} renderOrder={16}>
+        <circleGeometry args={[Math.max(2, live.accuracy), 48]} />
+        <meshBasicMaterial color={NAV_BLUE} {...onTop} opacity={0.14} />
+      </mesh>
+      <LocationDot position={xz(live.xy, levelY(live.floor === 'site' ? siteLevel : live.floor) + 0.5 + (live.floor === 'site' ? ground(live.xy) : 0))} />
+    </>}
+    {model.closures?.length > 0 && <ClosureMarks closures={model.closures} levelY={levelY} ground={ground}
+      visible={(floor) => (floor === 'site' ? showSite : shown.includes(floor))} />}
+    {routePoints && routePoints.length > 1 && <WalkingRoute points={routePoints} travelledRef={flown} personScale={flythrough ? FLY_PERSON_SCALE : undefined}
+      {...(route.evacuate ? { colour: EXIT_GREEN, edgeColour: EXIT_GREEN_EDGE } : {})} />}
+    {routePoints && routePoints.length > 1 && flythrough && <Flythrough key={flythrough.id} points={routePoints} travelledRef={flown} onEnd={onFlythroughEnd} />}
+    {outline && <RouteOutline legs={outline} colour={route.evacuate ? EXIT_GREEN : NAV_BLUE} />}
+    {stretch && <WalkingRoute points={stretch} personScale={FOLLOW_PERSON_SCALE}
+      {...(route?.evacuate ? { colour: EXIT_GREEN, edgeColour: EXIT_GREEN_EDGE } : {})} />}
     {stretch && <FollowCamera points={stretch} />}
-    {pin && (shown.includes(destination.floor) || destination.floor === 'site') && <Html position={xz(pin, levelY(destination.floor) + 0.3)} center zIndexRange={[30, 0]}>
+    {pin && (shown.includes(destination.floor) || destination.floor === 'site') && <Html position={xz(pin, levelY(destination.floor) + 0.3 + (destination.floor === 'site' ? ground(pin) : 0))} center zIndexRange={[30, 0]}>
       {/* Lift the pin so its tip, not its middle, sits on the destination. */}
       <div style={{ transform: 'translateY(-50%)' }}><MapPinIcon /></div>
     </Html>}
 
     <ZoomCommands command={zoom} />
     <FitToScreen centre={centre} width={area.maxX - area.minX + height * 0.8} depth={area.maxY - area.minY} />
-    <OrbitControls makeDefault target={centre} enableDamping maxPolarAngle={Math.PI / 2.1} minDistance={8} maxDistance={showSite ? 700 : 260} />
+    <OrbitControls makeDefault enabled={!flythrough} target={centre} enableDamping maxPolarAngle={Math.PI / 2.1} minDistance={8} maxDistance={showSite ? 700 : 260} />
   </Canvas>
+  {credits && <p className="pointer-events-none absolute bottom-1 right-1 rounded bg-white/85 px-2 py-0.5 text-[11px] text-slate-700">{credits}</p>}
+  </div>
 }

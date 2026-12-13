@@ -1,4 +1,5 @@
 import { Compass, House, MessageSquareText, Map, Info } from 'lucide-react'
+import MuthootMark from '../common/MuthootMark'
 
 const navItems = [
   { label: 'Home', icon: House },
@@ -23,24 +24,27 @@ export default function Header({ activeTab, onSelect }) {
           </div>
         </div>
 
-        <nav className="hidden items-center gap-1.5 rounded-xl border-[3px] border-ink-900 bg-white p-1.5 md:flex">
-          {navItems.map(({ label, icon: Icon }) => {
-            const isActive = activeTab === label
-            return (
-              <button
-                key={label}
-                type="button"
-                className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold transition ${
-                  isActive ? 'bg-ink-900 text-white' : 'text-ink-900 hover:bg-brand-100'
-                }`}
-                onClick={() => onSelect(label)}
-              >
-                <Icon className="h-4 w-4" />
-                {label}
-              </button>
-            )
-          })}
-        </nav>
+        <div className="flex items-center gap-3 md:gap-5">
+          <nav className="hidden items-center gap-1.5 rounded-xl border-[3px] border-ink-900 bg-white p-1.5 md:flex">
+            {navItems.map(({ label, icon: Icon }) => {
+              const isActive = activeTab === label
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold transition ${
+                    isActive ? 'bg-ink-900 text-white' : 'text-ink-900 hover:bg-brand-100'
+                  }`}
+                  onClick={() => onSelect(label)}
+                >
+                  <Icon className="h-4 w-4" />
+                  {label}
+                </button>
+              )
+            })}
+          </nav>
+          <MuthootMark className="muthoot-brand--header" />
+        </div>
       </div>
     </header>
   )

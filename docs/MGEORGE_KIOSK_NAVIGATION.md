@@ -63,7 +63,30 @@ route's own 3D tab uses the same model.
 In the browser, [mgeorgeRoute.js](../frontend/src/services/mgeorgeRoute.js)
 runs Dijkstra. It then straightens the route by line-of-sight checks against
 the exported walkable mask, and turns the result into directions that only
-announce real turns.
+announce real turns. Visitors can choose shortest estimated distance or
+fastest estimated time. Shortest uses the graph's `weight_m`; fastest uses
+walking at 1.2 m/s, stairs at 15 seconds per storey, lift boarding at 15
+seconds per end, and lift travel at 3 seconds per storey. These are planning
+assumptions rather than measured service times. Both modes remain constrained
+by the same graph and its review status.
+
+## Graph versions and validation
+
+`npm run build:navigation-manifest` checks that floor edges point to existing
+nodes, costs are non-negative, destinations point to known nodes, and vertical
+connectors and building links have valid endpoints. It writes
+`frontend/public/data/navigation_manifest.json`, whose `graph_version` is a
+content hash of the M. George, Ramanujan and campus walkable graph inputs.
+`npm run dev` and `npm run build` regenerate it after syncing the Ramanujan
+assets. The report retains the source graph review status and explicitly does
+not certify physical walkability.
+
+Kiosk QR links include the selected route objective and graph version. The
+phone checks the version when it loads; if the graph has changed, it tells the
+visitor that it recalculated the destination route against the current map.
+This protects a newly opened route from silently using an obsolete graph. A
+visitor who is already walking keeps their current route until they choose to
+re-route.
 
 ## Destinations
 
@@ -163,9 +186,12 @@ stacked (`/navigation?explore=1&floor=all`).
 
 ## Ramanujan Block (over the bridge)
 
-Floors 4, 5 and 6 of Ramanujan Block are routed too, using Fathima Mehrin's
-floor data in `ramanujan-viewer/public/data/Ramanujan_F4..F6` (walls, room
-names and positions, room outlines), aligned by her `stackedFloorConfig.ts`.
+All seven floors of Ramanujan Block (Ground to Sixth) are routed too, using
+Fathima Mehrin's floor data in `ramanujan-viewer/public/data/Ramanujan_FG` and
+`Ramanujan_F1..F6` (walls, room names and positions, room outlines), aligned
+by her `stackedFloorConfig.ts` offsets. Checked against each floor's stairs
+and lifts, no extra shift improves on them (the remaining 1.5-3.5 m is where
+each label sits inside a stair or lift core).
 `scripts/build_ramanujan_nav_graph.py` only reads that folder.
 
 - **How visitors get there:** the bridge from the M. George **Third Floor**
@@ -176,18 +202,28 @@ names and positions, room outlines), aligned by her `stackedFloorConfig.ts`.
   (`STOREY_OFFSET`; `stack_level` in its building.json keeps the bridge flat
   in 3D). A route reads, for example: *"Take Staircase 2 (west wing) up to the
   Third Floor, then cross the bridge into Ramanujan Block (its Second Floor),
-  then take Lift A up to the Fifth Floor."*
-- **Ramanujan's Second Floor** comes from the multi-floor DXF and is only
-  walked through, from the bridge to the stairs and lifts. Its rooms are not
-  offered. The Third Floor is not drawn; stairs and lifts pass through it.
+  then take Lift A up to the Fifth Floor."* Lower floors are reached over the
+  bridge and down: *"...then take Lift B down to the Ground Floor."* Where
+  Ramanujan's Ground Floor opens to the campus is not known yet; with it, a
+  second way in from the campus paths can be added.
+- **The bridge door** comes from the multi-floor DXF, which also places
+  Ramanujan; the Second Floor itself is Mehrin's, with all its rooms.
 - **Stairs and lifts:** Lift A, Lift B and Staircases A, B and C, all in
   normal use (project team).
-- **Places:** 59 on floors 4-6, named as in Mehrin's data with the room number
-  added, e.g. *S5/S6 CSE-A Class Room (601)*, so searching "601" works.
-  Rooms are coloured from her room outlines.
-- **Position:** Ramanujan is placed by the bridge alone (its door 15 m west of
-  M. George's, turned to face it). **The bridge length is a guess (15 m);
-  measure it on site** and set `BRIDGE_LENGTH_M`.
+- **Places:** 153 on all seven floors (stairs and lifts included), all
+  reachable from the kiosk by any route and lifts-only. Named as in Mehrin's
+  data with the room number added where she gives one, e.g. *S5/S6 CSE-A
+  Class Room (601)*, so searching "601" works. Rooms sharing a name with no
+  number are told apart by their nearest stair or lift (*Class Room (near
+  Staircase B)*), since the map is turned and compass words would mislead.
+  Vacant rooms, the Passage and the Ramp are not offered. Rooms are coloured
+  from her room outlines.
+- **Position:** Ramanujan is placed by the bridge alone (its door
+  `BRIDGE_LENGTH_M` west of M. George's, turned to face it). The bridge is not
+  measured: it was 15 m until OpenStreetMap's outlines put the two buildings
+  8.5 m apart, so it is now 10 m (our map: 8.4 m apart). **Measure it on site**
+  and set `BRIDGE_LENGTH_M`, then rebuild Ramanujan, the IFC pilot, the storey
+  outlines and the OSM layer (see Commands).
 - Room numbers run one ahead of the floor (5xx on the Fourth Floor, 6xx on
   the Fifth), as in the drawings. Floor names follow the drawings.
 
@@ -229,15 +265,59 @@ at a time.
   height (one block per storey, with a darker band at each floor level), the
   bridge between them, the campus paths and the outdoor places. Tapping a
   building opens it. Outlines come from `scripts/build_campus_massing.py`
-  (`frontend/public/data/campus_massing.json`). Ramanujan's Ground, First and
-  Third Floors are not drawn, so they borrow the outline of the floor above.
-  Other campus buildings are only labels on the campus plan, so they appear as
-  labels, not blocks.
+  (`frontend/public/data/campus_massing.json`), all from the floor plans.
+  Around them, from OpenStreetMap (next section): the hostels, labs, canteen,
+  cafe and the open-air auditorium roof, grass, sports pitches, parking,
+  ponds, trees and the campus boundary. Tapping a building that is also a
+  campus place (the canteen, Ladies Hostel...) chooses that place.
+  The campus sits under a hazy sky: the ground carries on past the campus
+  and fades into the haze at any zoom, and the sun stands where it really
+  is over MITS at that moment (`frontend/src/services/campusSun.js`, about
+  1 degree accurate; the map is turned about 180 degrees from north, which
+  the OpenStreetMap fit accounts for). It throws soft shadows of every
+  building and tree onto the ground; they are set when the view opens.
+  Early in the morning, in the evening and at night the sun is too low to light the
+  map well, so a fixed mid-afternoon sun is used. `?sun=16:00` shows another
+  (Indian) time of day, e.g. for a demo. The shadows are painted once into the ground image (no live shadow
+  effects, so phones and the kiosk PC stay smooth). Only this view; the
+  building and floor views keep their plain dark background.
+  Trees are drawn as three kinds found on Kerala campuses: tall, leaning
+  coconut palms, wide rain trees and dense, dark mango trees, each varied in
+  size, turn and shade (`frontend/src/components/navigation/campusTrees.js`).
+  OpenStreetMap only says where a tree stands, not its species, so the kind
+  is picked from its position: the same tree always looks the same, but it
+  is not a survey of the real trees.
+  Buildings have a band of glass on every storey (it reflects a painted sky,
+  no downloaded images), a low wall around each roof, and on larger roofs a
+  stair room and pairs of black water tanks, spread across the roof. The
+  bridge to Ramanujan Block is a glass-sided walkway on steel posts. These
+  are typical details, not surveyed: window positions, tanks and stair rooms
+  are not where the real ones are.
+  The ground has patches of lighter and darker grass, paving grain and a
+  kerb along the paths, and white bay lines in the parking areas (a typical
+  2.5 m bay layout along each lot's longest side, not surveyed). Road
+  centre lines are not drawn: the paths come from the walkable grid, not
+  from road lines.
+  After sunset the view turns to night: a dark sky and haze, moonlight,
+  warm light in about two in three storeys' windows, and street lamps every
+  ~24 m along the campus paths with pools of light under them
+  (`campusLamps.js`; typical spacing, the real lamp posts are not mapped).
+  A **Now / Day / Night** switch on the campus map picks the real time, a
+  4 pm afternoon or 9 pm; it goes back to Now when the kiosk resets.
+  `?sun=20:30` in the address does the same for any time.
 - **Stacked floors** (the **All** button, and routes that change floor) show
   the lifts and stairs in use the way Mehrin's Ramanujan viewer draws them:
   see-through shafts with doors at each floor, and switchback stairs with
   handrails. The ones on the route turn blue. Sizes are typical, not measured
   (`frontend/src/components/navigation/VerticalCores.jsx`).
+- **Teachers in the search:** typing a teacher's name (3+ letters, titles
+  ignored) lists them from the Ask NAVIKA faculty directory (`/api/faculty`)
+  with their department. Choosing one shows their **department office** on
+  the map, "For <teacher>: … staff there can show you to their cabin", and
+  the route leads there (`frontend/src/services/teacherPlaces.js` links each
+  of the nine departments to its office). The directory has no cabin
+  numbers, so routes end at the office; without the backend the search
+  shows places only.
 - **Tap any room** on the map (the room itself, not only its name), or pick a
   place from search or the popular list: the map switches to its building and
   floor, drops a pin, and a card shows the time, distance and **Show me the
@@ -247,6 +327,12 @@ at a time.
 - **The route screen:** one plain sentence (e.g. *"Take the main lift
   (corridor) up to the Second Floor. Principal is about 2 min away."*), the
   distance and time, the steps, the 3D walker, and **Send to my phone**.
+- **Walk me through it** (on the route map) flies the camera along the whole
+  route, just behind and above the walker: the turns, the stairs or lift, the
+  bridge. It takes about 18 seconds (5-12 m/s), pauses at the destination and
+  returns to the overview. **Stop** ends it early.
+- **Emergency? Nearest exit** (under the room card) shows the way out from
+  reception: see *Closures and emergency* below.
 - **Thank you** (top right on every screen) ends the visitor's turn: a short
   thank-you message, then everything resets for the next person. The kiosk
   also resets after 90 seconds without a touch. A presence sensor can later
@@ -259,26 +345,229 @@ large QR code. Scanning it opens
 `/route?to=<id>&until=<unix time>` (plus `lifts=1` for a lifts-only route) on
 the visitor's phone:
 
-- **Only that route**, always from the kiosk. There is no place picker and no
-  other source on the phone.
+- **Only that route**, from the kiosk (or from where the visitor re-routes
+  outside, below). There is no place picker on the phone.
 - The visitor sees the overview first (3D, summary, steps), taps **Start**,
   then goes through the steps with **Next step**. While walking, the 3D view
   follows the current step like a phone map: only that step's floors, the
   camera behind the walker looking along the step, the person walking just
   that stretch, the rest of the route faint (`follow` in `MGeorgeBuilding3D`,
-  `stepStretch` in `mgeorgeRoute.js`). There is no indoor positioning, so the
-  visitor moves on with **Next step**. On the last step the button
+  `stepStretch` in `mgeorgeRoute.js`). Indoors the phone's motion sensors
+  track the visitor along the route (next section); without them the visitor
+  moves on with **Next step**. On stairs, lifts, the bridge and the entrance
+  the button confirms the change ("I'm on the Third Floor", "I'm outside").
+  On the last step the button
   becomes **I have arrived · Stop**. After stopping, the link shows "You have
   arrived" even if reopened on that phone.
+- **Live location outside.** On routes that go outside, the phone watches GPS
+  after **Start** (it asks permission once):
+  - a blue dot with its accuracy circle, snapped onto the path while the
+    visitor follows it (`locateOnRoute`), converted with the OpenStreetMap fit
+    (`latLonToMap`);
+  - reaching a later step's path moves the steps on by themselves (only with a
+    fix better than 25 m, so indoor GPS never does);
+  - more than 25 m (or 1.5x the fix's error) off the path shows "You seem to
+    be off the path" and **Re-route from here**, which plans a new route from
+    the nearest campus path in sight (`siteStart`, `routeFrom`);
+  - without permission, without GPS or on plain `http://` it says so and the
+    visitor uses **Next step** as before. Browsers only give GPS to `https://`
+    pages (and `localhost`), so it needs the deployed site.
 - **The link expires 45 minutes** after the QR code was opened on the kiosk
   (`PHONE_LINK_MINUTES` in `mgeorgeRoute.js`). The screen stays awake while
   walking.
-- The phone must be able to reach the kiosk's web address. If the kiosk opens
-  the app as `localhost`, set `VITE_NAVIKA_BASE_URL` in `frontend/.env.local`
-  to the kiosk's network address (for example `http://192.168.1.20:5173`) or
-  the deployed site; the kiosk shows a setup warning until then.
+- The QR carries a destination ID, route preference, graph version, options
+  and expiry. It does not embed the graph; the phone needs the site or its
+  cached app and navigation data to load the route.
+- The phone must be able to reach the kiosk's web address. QR links use the
+  address the kiosk page was opened on (`phoneBaseUrl`), so **open the kiosk
+  at the computer's network address** (for example `http://10.61.168.187:5173`;
+  `npm run dev` prints it as "Network") or the deployed site, and the links
+  keep working when that address changes. Only when the kiosk runs as
+  `localhost`, which phones cannot reach, `VITE_NAVIKA_BASE_URL` in
+  `frontend/.env.local` is used instead; the kiosk shows a setup warning if it
+  is missing. The phone and the kiosk must be on the same network, and some
+  college Wi-Fi blocks devices from reaching each other (then use the
+  deployed site or a phone hotspot).
 - The expiry is checked on the phone from the link, so it stops casual reuse
   but is not a security control: someone could edit the time in the URL.
+
+## Indoor tracking (route-anchored) and the research study
+
+Inside, GPS is tens of metres off and has no floor, so the phone tracks the
+visitor's **progress along the planned route** from its motion sensors, with
+no app and no beacons (`frontend/src/services/indoorTracker.js`, used by
+`hooks/useIndoorTracking.js`):
+
+- **Steps** (the bounce in the accelerometer) move the dot one stride along
+  the route; the steps move on by themselves as the dot reaches them.
+- **Corners:** a turn of 50° or more (the gyroscope's rotation about the
+  vertical) snaps the dot to the route's nearest unused corner, which resets
+  the error the steps build up.
+- **Stride:** outside, GPS snapped to the path against the steps counted
+  teaches the visitor's own stride (kept between 0.45 and 0.95 m; 0.70 m until
+  learned).
+- **Floors:** stairs, lifts, the bridge and the entrance are confirmed with
+  one tap; a tapped step also re-anchors the dot at its start.
+- Needs the https site; iPhones ask permission on **Start**. Without motion
+  sensors the phone says so and the visitor taps **Next step**.
+
+**Research mode.** Add `&research=1` to a phone route link. While walking, a
+panel shows what is recorded and offers **Mark spot N** (tap when standing on
+numbered spot N) and **Save log** (a JSON file on the phone: the route, raw
+motion readings, GPS fixes, step changes and marks; nothing about the person).
+
+**Running the study:**
+
+1. Choose 30-50 spots along 3-4 routes (gate to M. George, across the bridge,
+   up to Ramanujan rooms), number them, and write `spots.json` with each true
+   position: map metres, a place id or a graph node id, e.g.
+   `{"1": {"place": "mg1_tagore_library"}, "2": {"node": "MG01_N0123"}}`.
+2. Each walker opens the route link with `&research=1`, taps **Start**,
+   walks normally, taps **Mark spot** on each spot, and saves the log. Use
+   several people and phones (Android and iPhone). Ask for consent first.
+3. Compare the methods on the same walks:
+
+   ```bash
+   cd frontend
+   node scripts/replay-walk.mjs spots.json walk1.json walk2.json ...   # --json for raw numbers
+   ```
+
+   It reports the error (mean, median, 90th percentile, max) at the marked
+   spots for: GPS, free step-and-heading dead reckoning (`--turn-sign=-1` if
+   the phones report turns the other way), steps along the route, + corner
+   snapping, and the full method with the stride learned outdoors.
+
+`npm test` checks the tracker on simulated walks
+(`frontend/scripts/synthetic-walk.mjs`). On an 87 m simulated corridor the
+mean error falls from about 6 m (free dead reckoning) to 4 m (on the route),
+1.4 m (+ corners) and 0.3 m (+ learned stride). **These are simulations that
+check the code, not results;** only the campus walks give real numbers.
+
+## OpenStreetMap layer and GPS
+
+`scripts/build_campus_osm.py` reads OpenStreetMap data for the campus, cached
+in `data/original_sources/campus/osm_mits_campus.osm` (`--download` refreshes
+it), and writes `frontend/public/data/campus_osm.json`.
+
+- **Licence:** OSM data is ODbL. Wherever the layer is drawn the map shows
+  "© OpenStreetMap contributors" (the kiosk map does, bottom right).
+- **Fit:** OSM's M. George outline is fitted onto ours (rotation, scale,
+  shift): median 1.1 m apart, 90% within 5.4 m. The same fit turns GPS into
+  map metres: `latLonToMap(model.osm, lat, lon)` in `mgeorgeRoute.js`, for a
+  future outdoor blue dot. Check it once on site at the main entrance.
+- **Buildings:** M. George and Ramanujan stay from the CAD drawings. The rest
+  come from OSM; only M. George and Ramanujan have floor counts there, so the
+  others are estimates (hostels 4, labs, canteen and cafe 1).
+- **Place links** pair a building with a campus place by shared name words
+  (girls = ladies, workshop = lab) within 60 m. **To confirm on site:** New
+  Hostel is linked to the plan's "Hostel Block" and Men's Hostel to nothing.
+- **Trees:** 27 mapped in OSM, plus about 150 decorative ones spaced over
+  the grass (marked `decorative`), not surveyed.
+
+## Terrain (measured spot heights)
+
+The campus is on a slope, but the 3D view draws the ground flat until real
+heights are measured. `scripts/build_campus_terrain.py` writes
+`frontend/public/data/campus_terrain.json`; the view uses it once at least 8
+spots are measured (`ready`), and `?terrain=preview` shows it before that.
+
+- **Why not satellite data alone:** free terrain (SRTM via AWS Terrain Tiles,
+  cached in `data/original_sources/campus/terrain/`) dates from 2000, before the
+  campus, and includes trees. It puts Ramanujan's ground about 12 m above the
+  entrance, which contradicts the Third-Floor bridge. It only gives the hill
+  shape between measured spots.
+- **Measuring:** `--template` wrote `data/campus_levels/spot_heights.json` and a
+  printable `spot_sheet.md` with 17 spots (campus places, OSM buildings and
+  grounds, and the lowest outside doors of M. George and Ramanujan). With any
+  phone app that shows air pressure in hPa, read at the entrance first and
+  last and at each spot (phone at waist height, wait 10 s, note time and hPa),
+  within about an hour, then type the readings into the JSON. Heights come
+  from 29.27 m/K x (T + 273.15) x ln(P_entrance / P_spot), with the entrance
+  pressure drifting linearly between its two readings (weather; without this a
+  normal drift adds up to about 5 m of error).
+- **Fit:** the satellite heights are corrected to the spots by inverse-distance
+  weighting, so the ground passes through every spot. The script reports each
+  spot's satellite error and the overall RMSE (a result for the research), and
+  checks Ramanujan's measured lowest door against the model (about 3.3 m off
+  means `STOREY_OFFSET` is wrong by a floor).
+- **Drawing:** `CampusGround.jsx` paints the campus paths, grass, pitches with
+  their lines, parking, ponds and the boundary onto one canvas laid over the
+  heights; outdoor buildings, trees, labels, routes, the GPS dot and pins
+  stand on it (`terrainHeight` in `mgeorgeRoute.js`). M. George and Ramanujan
+  keep their storey levels (entrance = 0), so on a slope they dig into the
+  higher side as in reality.
+
+```bash
+PYTHONPATH=scripts .venv/bin/python scripts/build_campus_terrain.py --template   # once: the spot list
+PYTHONPATH=scripts .venv/bin/python scripts/build_campus_terrain.py              # after the walk
+```
+
+## Closures and emergency
+
+Staff can close parts of the buildings and switch on an emergency mode; every
+kiosk and phone picks the change up within 30 seconds and routes around it.
+
+- **What can be closed:** a stretch of corridor (a point on a floor plus a
+  width, 4-24 m), a staircase or lift (on every floor it serves), or the
+  bridge to Ramanujan Block. Each closure has an optional reason shown to
+  visitors ("Cleaning", "Repairs").
+- **On the map:** closed places get a pulsing red fence with "Closed" above
+  it. The kiosk lists what is closed, and a route that had to go another way
+  says so (*"This route goes around Staircase 2 (west wing) (Cleaning)"*). A
+  place inside a closed stretch, or one that can no longer be reached, says
+  that instead of showing a route.
+- **The way out** (`routeToNearestExit` in `mgeorgeRoute.js`): one Dijkstra
+  search from the visitor to every exit at once (the main entrance and the
+  fire exits on M. George's Ground and First Floors), over a graph with
+  **stairs only** (fire escape stairs included, lifts never) and without the
+  closed parts. Drawn green. Exits on upper floors lead onto escape stairs
+  that are not mapped, so they are not counted. A way out that would first
+  climb is refused: that happens on Ramanujan's Ground and First Floors,
+  whose own doors are not mapped yet, and the visitor is told to go down the
+  nearest stairs and out by the main door instead.
+- **Emergency mode** (switched on by staff): every kiosk drops what it is
+  showing and shows the way out with a red banner and the staff's message.
+  Phones show the message with **Show me the way out**, which re-routes from
+  the step the visitor is on. `/navigation?drill=1` runs a drill on one
+  screen only, without the backend.
+- **While walking with the phone,** the route keeps the closures it started
+  with; when they change, the phone offers **Update my route** (from the
+  current step) rather than changing the steps underfoot.
+- **Staff page:** `/staff/closures`. Pick a staircase or lift from the list,
+  close the bridge, or pick a floor and tap the corridor on the map; then
+  **Save for all kiosks** with the staff key. Anyone can see what is closed,
+  as visitors can.
+- **Backend:** `backend/closures.py` (`GET` / `POST /api/closures`). Saving
+  needs `NAVIKA_STAFF_KEY` set on the server and the same key on the staff
+  page; without it set, nobody can change closures. The state is one small
+  JSON file (`backend/closures_state.json`, not committed; another path with
+  `NAVIKA_CLOSURES_FILE`). Without a backend the site reads the static
+  `frontend/public/data/closures.json` (empty), so closures need the backend
+  hosted. Tests: `.venv/bin/python -m unittest backend/test_closures.py` and
+  `npm test` (routing around closures and the way out, on the real data).
+
+## Deploying for feedback (Vercel)
+
+Navigation runs entirely in the browser (static files, routes worked out on
+the device), so the website alone can be hosted free on Vercel:
+
+1. Sign in at vercel.com with the GitHub account that owns the repo, **Add
+   New → Project**, import `NAVIKA`.
+2. **Root Directory:** `frontend`. Vercel detects Vite (build `npm run build`,
+   output `dist`). Leave the other settings as they are.
+3. Deploy. Every push to `main` redeploys; other branches get preview links.
+
+`frontend/vercel.json` sends paths such as `/navigation` and `/route?...` to the
+app, so links opened directly (QR codes, refreshes) work.
+`VITE_NAVIKA_BASE_URL` is not needed there: QR links use the site's own
+address, and over https they open on any phone (mobile data too) and can keep
+the screen on. The local `.env.local` is git-ignored and never uploaded.
+
+Ask NAVIKA needs its Python backend (torch, sentence-transformers, FAISS,
+Groq; about 2-3 GB of memory), which Vercel cannot run. Until it is hosted
+(e.g. a Hugging Face Docker Space, with `GROQ_API_KEY` as a secret, and
+`VITE_API_BASE_URL` set on Vercel to its address), the Ask NAVIKA page cannot
+answer on the deployed site.
 
 ## Commands
 
@@ -289,11 +578,14 @@ the visitor's phone:
 # outdoor campus paths (run after the floors; needs floor 1's walls and rooms)
 PYTHONPATH=scripts .venv/bin/python scripts/build_campus_nav_graph.py --preview inspection_navigation/campus_walkable_preview.png
 
-# Ramanujan Block floors 4-6 and the bridge (run after the M. George floors)
+# Ramanujan Block, all seven floors, and the bridge (run after the M. George floors)
 PYTHONPATH=scripts .venv/bin/python scripts/build_ramanujan_nav_graph.py --preview-dir inspection_navigation
 
 # storey outlines for the 3D campus view (run after both buildings)
 PYTHONPATH=scripts .venv/bin/python scripts/build_campus_massing.py
+
+# OpenStreetMap layer and GPS fit (after the storey outlines)
+PYTHONPATH=scripts .venv/bin/python scripts/build_campus_osm.py
 
 # one floor only (no building.json)
 .venv/bin/python scripts/build_mgeorge_nav_graph.py --floor 1 --preview inspection_navigation/mgeorge_floor01_walkable_preview.png
@@ -316,13 +608,16 @@ at `/navigation?view=indoor|mgeorge|campus`.
 - **On-site checks:** the exact kiosk position; the First Floor Gents Toilet
   entrance, Admission Cell and Students Activity Center; PDF room positions
   (expected within about 2 m); the real storey height (3.3 m assumed).
-- **Ramanujan Block:** measure the bridge (15 m assumed) and confirm both
-  bridge doors on site.
+- **Ramanujan Block:** measure the bridge (10 m from OpenStreetMap, not
+  measured) and confirm both bridge doors on site.
 - **Campus:** the Auditorium is only a label on the campus plan, so its route
   ends on the nearest path. Gates and the security cabin
   are not labelled. Outdoor routes only leave through the main entrance.
   The 3D campus view has blocks for M. George and Ramanujan only; it places
   the campus ground at the main entrance (First Floor) level, so M. George's
   Ground Floor sits below it.
+- **Ways out:** the doors of Ramanujan Block's Ground Floor, and where the
+  upper-floor fire exits of M. George lead, so evacuation routes can use
+  them. The fire exit list should be checked against the college's fire plan.
 - **Ask NAVIKA hand-off:** a "Show me the way" button in the assistant that
   opens `/navigation?to=<id>`.

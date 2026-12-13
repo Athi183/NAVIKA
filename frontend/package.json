@@ -5,11 +5,13 @@
   "type": "module",
   "scripts": {
     "sync:ramanujan": "node scripts/sync-ramanujan-data.mjs",
-    "predev": "npm run sync:ramanujan",
+    "build:navigation-manifest": "node scripts/build-navigation-manifest.mjs",
+    "predev": "npm run sync:ramanujan && npm run build:navigation-manifest",
     "dev": "vite",
-    "prebuild": "npm run sync:ramanujan",
+    "prebuild": "npm run sync:ramanujan && npm run build:navigation-manifest",
     "build": "vite build",
     "lint": "oxlint",
+    "test": "node --test tests/indoorTracker.test.mjs tests/closures.test.mjs tests/campusSun.test.mjs tests/teacherPlaces.test.mjs tests/navigationRouteObjectives.test.mjs tests/navigationManifest.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
