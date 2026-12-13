@@ -253,6 +253,30 @@ def discover_sitemap_urls(base_url):
     # Preserve order while deduplicating.
     return list(dict.fromkeys(found))
 
+
+def discover_curriculum_program_urls(base_url):
+    """Read academic index pages to seed program pages omitted by the sitemap."""
+    root = normalize_url(base_url) or base_url
+    index_urls = [urljoin(root + "/", "syllabus"), urljoin(root + "/", "curriculum")]
+    program_urls = []
+    for index_url in index_urls:
+        try:
+            response = fetch_response(index_url)
+        except requests.RequestException as exc:
+            print(f"Could not inspect curriculum index {index_url}: {exc}")
+            continue
+        soup = BeautifulSoup(response.text, "html.parser")
+        for anchor in soup.find_all("a", href=True):
+            target = normalize_url(urljoin(response.url, anchor["href"].strip()))
+            if (
+                target
+                and is_same_domain(target, root)
+                and "/programme/" in urlparse(target).path.lower()
+                and not is_disallowed_by_robots(target)
+            ):
+                program_urls.append(target)
+    return list(dict.fromkeys(program_urls))
+
 # ==========================================
 
 # Table-aware text extraction
@@ -340,7 +364,7 @@ def extract_table_documents(html, source_url, page_title):
             ))
     return table_documents
 
-def extract_pdf_document(response, source_url):
+def extract_pdf_document(response, source_url, document_context=""):
     """Extract text from a PDF when pypdf is installed; report skipped PDFs otherwise."""
     try:
         from pypdf import PdfReader
@@ -355,7 +379,11 @@ def extract_pdf_document(response, source_url):
         if not text:
             return None
         title = Path(urlparse(source_url).path).name or "MITS PDF"
-        return Document(page_content=f"PDF document: {title}\nSource URL: {source_url}\n\n{text}", metadata={"source": source_url, "title": title, "content_type": "pdf", "fetched_at": _now_iso()})
+        context_block = f"\nAcademic program context: {document_context}" if document_context else ""
+        return Document(
+            page_content=f"PDF document: {title}\nSource URL: {source_url}{context_block}\n\n{text}",
+            metadata={"source": source_url, "title": title, "content_type": "pdf", "program_context": document_context, "fetched_at": _now_iso()},
+        )
     except ImportError:
         print(f"PDF skipped (install pypdf to extract it): {source_url}")
     except Exception as exc:
@@ -728,10 +756,18 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES, previous_documents
     """Crawl MITS with Crawl4AI, preserving the existing extraction pipeline."""
     start_url = normalize_url(start_url) or start_url
     sitemap_urls = discover_sitemap_urls(start_url)
-    seeds = [start_url, normalize_url(urljoin(start_url + "/", "cs-staff"))]
+    curriculum_program_urls = discover_curriculum_program_urls(start_url)
+    seeds = [
+        start_url,
+        normalize_url(urljoin(start_url + "/", "syllabus")),
+        normalize_url(urljoin(start_url + "/", "curriculum")),
+        *curriculum_program_urls,
+        normalize_url(urljoin(start_url + "/", "cs-staff")),
+    ]
     priority_terms = (
-        "placement", "career", "staff", "faculty", "department", "admission",
-        "contact", "academic", "research", "hostel", "facility", "program",
+        "syllabus", "curriculum", "programme", "placement", "career", "staff",
+        "faculty", "department", "admission", "contact", "academic", "research",
+        "hostel", "facility", "program",
     )
     sitemap_urls.sort(key=lambda item: (
         min((item.lower().find(term) for term in priority_terms if term in item.lower()), default=10**9),
@@ -755,9 +791,14 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES, previous_documents
     department_names = {}
     contact_fields = {}
     extra_documents = []
+    curriculum_pdf_context = {}
+    discovered_curriculum_pdfs = set()
     report = {
         "start_url": start_url,
         "sitemap_urls_discovered": len(sitemap_urls),
+        "curriculum_program_urls_discovered": len(curriculum_program_urls),
+        "curriculum_pdfs_discovered": 0,
+        "curriculum_pdfs_extracted": 0,
         "pages_attempted": 0,
         "pages_fetched": 0,
         "html_pages_extracted": 0,
@@ -847,11 +888,14 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES, previous_documents
                         "last_modified": response.headers.get("Last-Modified"),
                     }
                     report["pages_fetched"] += 1
-                    pdf_doc = extract_pdf_document(response, final_url)
+                    pdf_context = curriculum_pdf_context.get(url, "")
+                    pdf_doc = extract_pdf_document(response, final_url, pdf_context)
                     if pdf_doc:
                         pdf_doc.metadata.update({"last_checked": _now_iso(), **validator_metadata})
                         documents.append(pdf_doc)
                         report["pdfs_extracted"] += 1
+                        if pdf_context:
+                            report["curriculum_pdfs_extracted"] += 1
                     else:
                         report["empty_pages"].append({"url": final_url, "reason": "PDF had no extractable text or pypdf is unavailable"})
                 except requests.RequestException as exc:
@@ -892,11 +936,14 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES, previous_documents
                 }
                 content_type = response.headers.get("Content-Type", "").lower()
                 if "application/pdf" in content_type or urlparse(final_url).path.lower().endswith(".pdf"):
-                    pdf_doc = extract_pdf_document(response, final_url)
+                    pdf_context = curriculum_pdf_context.get(url, "")
+                    pdf_doc = extract_pdf_document(response, final_url, pdf_context)
                     if pdf_doc:
                         pdf_doc.metadata.update({"last_checked": _now_iso(), **validator_metadata})
                         documents.append(pdf_doc)
                         report["pdfs_extracted"] += 1
+                        if pdf_context:
+                            report["curriculum_pdfs_extracted"] += 1
                     else:
                         report["empty_pages"].append({"url": final_url, "reason": "PDF had no extractable text or pypdf is unavailable"})
                     continue
@@ -946,6 +993,7 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES, previous_documents
                     extra_documents.append(courses_doc)
 
             collect_department_links(page_soup, department_names)
+            priority_pdf_urls = []
             for anchor in page_soup.find_all("a", href=True):
                 href = anchor.get("href", "").strip()
                 if not href or href.startswith(("mailto:", "tel:", "javascript:")):
@@ -953,9 +1001,32 @@ async def crawl_website_async(start_url, max_pages=MAX_PAGES, previous_documents
                 next_url = normalize_url(urljoin(final_url, href))
                 if not next_url or not is_same_domain(next_url, start_url) or is_ignored_url(next_url) or is_disallowed_by_robots(next_url):
                     continue
+                current_path = urlparse(final_url).path.lower()
+                next_path = urlparse(next_url).path.lower()
+                if "/programme/" in current_path and next_path.endswith(".pdf"):
+                    label = anchor.get_text(" ", strip=True) or Path(next_path).name
+                    page_context = f"{page_title or 'MITS academic program'}; curriculum document: {label}"
+                    previous_context = curriculum_pdf_context.get(next_url, "")
+                    curriculum_pdf_context[next_url] = "; ".join(
+                        value for value in dict.fromkeys((previous_context, page_context)) if value
+                    )
+                    if next_url not in visited:
+                        priority_pdf_urls.append(next_url)
+                        discovered_curriculum_pdfs.add(next_url)
+                    continue
                 if next_url not in visited and next_url not in queued:
                     queue.append(next_url)
                     queued.add(next_url)
+
+            # Fetch syllabus files directly after their program page so the
+            # page limit cannot starve detailed course content.
+            for pdf_url in reversed(list(dict.fromkeys(priority_pdf_urls))):
+                if pdf_url in queued:
+                    queue.remove(pdf_url)
+                if pdf_url not in visited:
+                    queued.add(pdf_url)
+                    queue.appendleft(pdf_url)
+            report["curriculum_pdfs_discovered"] = len(discovered_curriculum_pdfs)
 
             if REQUEST_DELAY_SECONDS:
                 await asyncio.sleep(REQUEST_DELAY_SECONDS)
