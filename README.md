@@ -36,10 +36,10 @@ flowchart TB
   end
 
   subgraph API[Flask API — Gunicorn in container for deployment]
-    Endpoints["/health · chat · TTS · directories<br/>closures · reset"]
+    Endpoints["/health · /ready · chat · TTS · directories<br/>closures · reset"]
     Interaction["Query preprocessing · NLU<br/>conversation context"]
     RAG[LangChain retrieval · embeddings · FAISS]
-    Groq[Groq hosted language model]
+    Groq[Groq hosted or local Ollama model]
     SQLite[(SQLite destination catalog)]
     ClosureFile[(Local JSON closure state)]
     Endpoints --> Interaction --> RAG --> Groq
@@ -157,26 +157,29 @@ real-world directions.
 3. `rag/place_lookup.py` checks the SQLite destination catalog for relevant
    places so the UI can offer route links.
 4. `rag/app.py` retrieves relevant college information from a FAISS index using
-   sentence-transformer embeddings, then calls the configured Groq model to
-   write an answer.
+   sentence-transformer embeddings, then calls the configured Groq or local
+   Ollama model to write an answer.
 5. The frontend displays the answer and any matched place cards or routes.
 
 The source corpus is versioned as JSONL at
-`rag/data/official_site_corpus.jsonl`; each record keeps its source URL and
-extraction metadata. The matching FAISS files are committed at
-`rag/vectorstore/` so local and deployed app builds use the same index as the
-versioned corpus. `python rag/ingest.py --recrawl` refreshes both. Ingestion
-stages and validates the replacement index before swapping it in, and leaves
-the previous corpus, report, and index in place if a crawl or index build
-fails. The legacy pickle cache remains as a migration/fallback source.
+`rag/data/official_site_corpus.jsonl`; each record retains its source URL and
+extraction metadata. The FAISS index is built as a versioned artifact under
+`rag/indexes/` (ignored by Git). Each build is validated before
+`rag/active_index.json` is switched, and previous releases remain available for
+rollback. A legacy `rag/vectorstore/` index remains a migration fallback. The
+index must be built or securely supplied before full RAG answers are available.
+Use `/api/health` for process liveness and `/api/ready` to check embeddings,
+FAISS, and the configured model.
 
-The `Refresh official MITS RAG data` GitHub Actions workflow checks MITS
-sitemap changes daily, refreshes only when the sitemap fingerprint changes,
-and performs a forced full audit monthly. It can also be run manually. A
-successful run commits the refreshed JSONL, crawl report, sitemap state, and
-matching FAISS index. The crawl is bounded at 1,600 pages; the report records
-failed, empty, and still-queued URLs. Both cache and index paths are anchored
-to `rag/`, so local commands work from the repository root.
+The `Refresh official MITS RAG data` GitHub Actions workflow checks sitemap
+changes daily and can run a forced refresh monthly or manually. A successful
+refresh updates the versioned source corpus and crawl report. Its scheduled job
+is configured to publish refreshed artifacts from GitHub Actions; review that
+workflow's permissions and publication behavior before enabling it for a
+deployment. The crawl is bounded at 1,600 pages and records failed, empty, and
+still-queued URLs. Index output is controlled by `NAVIKA_INDEX_ROOT` and
+`NAVIKA_ACTIVE_INDEX_FILE`; deployments must make the built index available to
+the backend runtime.
 The SQLite file at `rag/data/spatial/navika_places.db` is a generated local
 catalog for place lookup, not a hosted PostgreSQL database. Rebuild it after
 changing place/navigation data. There is no PostgreSQL service in this project.
@@ -186,6 +189,7 @@ changing place/navigation data. There is no PostgreSQL service in this project.
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/health` | Health check for the API container |
+| `GET /api/ready` | Readiness check for the RAG index, embeddings, and model provider |
 | `POST /api/chat` | Process a question, retrieve an answer, and return matched place IDs |
 | `POST /api/tts/malayalam` | Return Malayalam speech as WAV audio |
 | `GET /api/faculty` | Return faculty directory data |
@@ -209,7 +213,7 @@ generated JSON and frontend Dijkstra.
 | QR and page content | `qrcode.react`, `react-markdown`, `remark-gfm`, Lucide | QR links, formatted answers, icons |
 | API | Python, Flask, Flask-CORS; Gunicorn in deployment | Assistant, directory, TTS and closure endpoints |
 | Query understanding | Python preprocessing, NLU, conversation context; Groq client | Intent/entity extraction and follow-ups |
-| RAG | LangChain, sentence-transformers, FAISS, Groq | Retrieval and answer generation |
+| RAG | LangChain, sentence-transformers, FAISS; Groq or Ollama | Retrieval and cloud or local answer generation |
 | Navigation | JavaScript Dijkstra at runtime; Python NetworkX/graph utilities in tools | Walkable graph routing and data analysis |
 | Spatial processing | Python, ezdxf, IfcOpenShell, NumPy, SciPy, Shapely, trimesh, Matplotlib | Convert/review architectural data |
 | Data formats | JSON, CSV, PNG, SQLite, FAISS artifacts | Runtime geometry, metadata, exports, retrieval |
@@ -259,7 +263,8 @@ inputs to the processing workflow; the kiosk consumes generated assets.
 - Node.js 20.19+ or 22.12+ and npm (required by the locked Vite release).
 - Python 3.12 recommended for the pinned API/RAG and spatial-processing stack.
 - Chrome or Edge recommended for browser speech features and WebGL.
-- A Groq API key and a generated FAISS index for live assistant responses.
+- Either a Groq API key or a preloaded local Ollama model, plus a generated
+  FAISS index, for live assistant responses. See `rag/.env.example`.
 
 ### Frontend
 
@@ -288,14 +293,18 @@ source .venv/bin/activate       # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-Provide `GROQ_API_KEY` in the environment or in an untracked `rag/.env` file.
-Then run:
+Choose the Groq or Ollama provider in an untracked `rag/.env` file using
+`rag/.env.example`. For disconnected operation, pre-download the local models,
+build the FAISS release, and set `NAVIKA_LLM_PROVIDER=ollama` plus
+`NAVIKA_OFFLINE_MODE=true`. Then run:
 
 ```bash
 python backend/app.py
 ```
 
-The API listens on port 8000 by default. Check `http://localhost:8000/api/health`.
+The API listens on port 8000 by default. Check
+`http://localhost:8000/api/health` for liveness and `/api/ready` for model/index
+readiness.
 For the frontend's chat, directory, TTS, and closure API calls, set
 `VITE_API_BASE_URL` to the backend origin. The Vite server also has a `/api`
 development proxy; `NAVIKA_BACKEND_URL` changes its target. Never put private
@@ -365,6 +374,27 @@ python rag/ingest.py
 # Add --recrawl to fetch updated college website content before indexing.
 ```
 
+The RAG builder resolves its cache and output paths from the repository files,
+not the shell's current directory. It uses the saved crawl cache by default;
+`--recrawl` checks known sources with ETag/Last-Modified when supported and
+fetches pages without usable validators. Temporary failures and ordinary 404s
+do not delete old indexed content; only a confirmed HTTP 410 deactivates a
+source. It currently builds a complete new FAISS release from the active
+documents, validates it, then atomically activates it. This favors safe
+replacement over in-place FAISS mutation.
+
+```bash
+python rag/ingest.py --recrawl
+python rag/manage_index.py --list
+python rag/manage_index.py --rollback BUILD_ID
+```
+
+Run `python rag/ingest.py --recrawl` from an external scheduler such as cron or
+the chosen deployment platform's scheduled-job facility. The cadence is set by
+that scheduler; all currently discovered sources use the same crawl cadence.
+See [docs/OFFLINE_MODE.md](docs/OFFLINE_MODE.md) for cloud/local model setup,
+offline browser caching, and voice-input limitations.
+
 The Ramanujan public files used by the kiosk are copied from the viewer before
 `npm run dev` and `npm run build`. Edit the source of truth under
 `ramanujan-viewer/public/data/`, not a generated kiosk copy.
@@ -400,6 +430,19 @@ production CORS origin, and a decision on durable closure/session storage.
 See [docs/AWS_DEPLOYMENT.md](docs/AWS_DEPLOYMENT.md) for AWS setup and current
 limits. The repository does not create cloud resources.
 
+### Cloudflare single-origin deployment
+
+Cloudflare can serve the React application and QR route pages publicly while a
+Cloudflare Worker forwards `/api/*` to the existing Flask Docker image running
+as a Cloudflare Container. Phones can open QR links over mobile internet
+without connecting to the kiosk's local network. Indoor route calculation and
+building data remain in the frontend; the container supports chat, Malayalam
+TTS, directories, and closure APIs. Cloudflare Containers require a Workers
+Paid plan, and the ignored FAISS index must be securely staged before deploy.
+
+See [docs/CLOUDFLARE_DEPLOYMENT.md](docs/CLOUDFLARE_DEPLOYMENT.md) for setup,
+secrets, deployment, verification, and known limitations.
+
 ## Security and data notes
 
 - Never commit `.env` files, API keys, AWS credentials, or staff keys.
@@ -420,6 +463,8 @@ limits. The repository does not create cloud resources.
 - [docs/MGEORGE_KIOSK_NAVIGATION.md](docs/MGEORGE_KIOSK_NAVIGATION.md): M. George graph generation, review, route data and phone guidance
 - [docs/RAMANUJAN_DXF_MULTIFLOOR.md](docs/RAMANUJAN_DXF_MULTIFLOOR.md): Ramanujan multi-floor geometry and route data
 - [docs/AWS_DEPLOYMENT.md](docs/AWS_DEPLOYMENT.md): Amplify and ECS deployment preparation and AWS steps
+- [docs/CLOUDFLARE_DEPLOYMENT.md](docs/CLOUDFLARE_DEPLOYMENT.md): single-origin Cloudflare Worker, static assets, and backend Container setup
+- [docs/OFFLINE_MODE.md](docs/OFFLINE_MODE.md): cloud and local model modes, offline navigation, setup requirements, and limitations
 - [docs/CODEX_HANDOFF_REPORT.md](docs/CODEX_HANDOFF_REPORT.md): CAD-to-3D methodology and source-data caveats
 - [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md): original Phase-I project guide
 - [backend/navigation/README.md](backend/navigation/README.md): Python graph algorithms and manual review process

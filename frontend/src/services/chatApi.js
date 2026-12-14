@@ -8,7 +8,8 @@ import { demoRoute } from '../data/demoMap'
 // flag to turn on real chat would also silently break the working
 // navigation demo by pointing it at endpoints that don't exist.
 const baseUrl = import.meta.env.VITE_API_BASE_URL || ''
-const demoMode = !baseUrl || import.meta.env.VITE_ENABLE_CHAT_DEMO_MODE === 'true'
+const sameOriginApi = import.meta.env.VITE_API_SAME_ORIGIN === 'true'
+const demoMode = (!baseUrl && !sameOriginApi) || import.meta.env.VITE_ENABLE_CHAT_DEMO_MODE === 'true'
 
 const SESSION_STORAGE_KEY = 'navika-chat-session-id'
 
@@ -270,7 +271,7 @@ const voiceErrorMessage = (code) => ({
     ? 'Microphone is blocked. Allow it from the icon in the address bar, then press the mic again.'
     : 'Microphone is blocked on this address. Open NAVIKA on localhost or https, then press the mic again.',
   'service-not-allowed': 'Voice input is blocked in this browser. Please use Google Chrome or Edge, or type your question.',
-  network: 'Voice input could not reach the speech service. Check the internet connection and use Google Chrome or Edge.',
+  network: 'Browser speech recognition could not reach its speech service. This is separate from NAVIKA chat. Check internet and try Chrome or Edge, or type your question.',
   'audio-capture': 'No microphone was found. Connect one and press the mic again.',
   'no-speech': "Didn't hear anything. Press the mic and speak again.",
   'language-not-supported': 'This browser cannot recognise that language. Please type your question.',

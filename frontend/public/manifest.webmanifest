@@ -1,0 +1,18 @@
+{
+  "name": "NAVIKA Smart Campus",
+  "short_name": "NAVIKA",
+  "description": "Campus information and indoor navigation",
+  "start_url": "/navigation",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fffaf4",
+  "theme_color": "#fffaf4",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

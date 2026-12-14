@@ -1,5 +1,7 @@
 import io
+import os
 import wave
+from pathlib import Path
 
 import numpy as np
 import speech_recognition as sr
@@ -9,14 +11,12 @@ import whisper
 # ==========================================
 # Speech-to-Text
 # ==========================================
-# Two backends, split by job. Whisper's "tiny" model does ONLY spoken-
-# language identification locally (its encoder alone, not the full
-# decoder — a single forward pass, ~0.1s per utterance once the model is
-# loaded, even on CPU) so the mic no longer needs a language chosen
-# before listening starts. Actual transcription still goes through
-# Google's recognize_google, same as before.
+# Normal online mode uses Whisper's "tiny" encoder for spoken-language
+# identification, then Google's recognize_google for transcription.
+# Explicit offline mode uses the full locally cached Whisper decoder for
+# transcription so it does not call an external speech service.
 #
-# This split is deliberate, not incidental — tested empirically before
+# This online split is deliberate, not incidental — tested empirically before
 # committing to it: Whisper's own multilingual checkpoints transcribe
 # Malayalam badly. The "small" model transcribed a real Malayalam test
 # clip as "Library Evidey Anu" (Latin-script phonetic guessing, not
@@ -42,7 +42,12 @@ _whisper_model = None
 def _load_whisper_model():
     global _whisper_model
     if _whisper_model is None:
-        _whisper_model = whisper.load_model("tiny")
+        model_name = os.environ.get("NAVIKA_WHISPER_MODEL", "tiny")
+        cache_dir = Path(os.environ.get("NAVIKA_WHISPER_CACHE_DIR", Path.home() / ".cache" / "whisper")).expanduser()
+        offline = os.environ.get("NAVIKA_OFFLINE_MODE", "false").strip().lower() in {"1", "true", "yes", "on"}
+        if offline and not (cache_dir / f"{model_name}.pt").is_file():
+            raise FileNotFoundError(f"Whisper model '{model_name}' is not cached at {cache_dir}; download it before enabling offline mode.")
+        _whisper_model = whisper.load_model(model_name, download_root=str(cache_dir))
     return _whisper_model
 
 
@@ -135,9 +140,19 @@ def transcribe_audio(audio, lang=None):
 
     google_lang = GOOGLE_LANG_CODES.get(lang, "en-US")
 
+    offline = os.environ.get("NAVIKA_OFFLINE_MODE", "false").strip().lower() in {"1", "true", "yes", "on"}
     try:
-        text = recognizer.recognize_google(audio, language=google_lang)
-        return text
+        if offline:
+            model = _load_whisper_model()
+            audio_array = _audio_to_whisper_array(audio)
+            result = model.transcribe(
+                audio_array,
+                language="ml" if lang == "ml" else "en",
+                task="transcribe",
+                fp16=False,
+            )
+            return (result.get("text") or "").strip() or None
+        return recognizer.recognize_google(audio, language=google_lang)
 
     except sr.UnknownValueError:
         return None

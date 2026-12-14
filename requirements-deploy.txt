@@ -8,4 +8,6 @@ langchain-groq==0.3.7
 python-dotenv==1.1.1
 pyttsx3==2.90
 transformers==4.57.6
-torch==2.10.0
+# Cloudflare Containers run on CPU. Use the CPU-only wheel so pip doesn't
+# pull hundreds of MB of unused NVIDIA CUDA libraries into the image.
+torch==2.10.0+cpu

@@ -62,7 +62,10 @@ jobs:
           path: ~/.cache/huggingface
           key: mits-bge-small-en-v1-5-v1
       - run: pip install -r rag/requirements-refresh.txt
-      - name: Crawl, validate and rebuild index
+      - name: Crawl, validate and rebuild versioned index
+        env:
+          NAVIKA_INDEX_ROOT: ${{ github.workspace }}/rag/indexes
+          NAVIKA_ACTIVE_INDEX_FILE: ${{ github.workspace }}/rag/active_index.json
         run: python rag/ingest.py --recrawl --max-pages 1600 --requests-only --retry-skipped-pdfs
       - name: Record successful sitemap snapshot
         run: >-
@@ -74,7 +77,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add rag/data/official_site_corpus.jsonl rag/data/official_site_sitemap_state.json rag/crawl_report.json rag/vectorstore/index.faiss rag/vectorstore/index.pkl
+          git add rag/data/official_site_corpus.jsonl rag/data/official_site_sitemap_state.json rag/crawl_report.json
+          git add -f rag/active_index.json rag/indexes
           if git diff --cached --quiet; then
             echo "Validated refresh produced no repository changes."
           else

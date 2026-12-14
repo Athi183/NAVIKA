@@ -365,8 +365,8 @@ function KioskHome({ model, faculty, lastPlace, onRoute, onExit, onThanks }) {
 }
 
 /** Full-screen QR code that opens this one route on a visitor's phone, valid for a limited time. */
-function PhoneQrDialog({ destination, stepFree, evacuate, openedAt, onClose }) {
-  const url = phoneRouteUrl(destination, { stepFree, evacuate, now: openedAt })
+function PhoneQrDialog({ destination, stepFree, evacuate, objective, graphVersion, openedAt, onClose }) {
+  const url = phoneRouteUrl(destination, { stepFree, evacuate, objective, graphVersion, now: openedAt })
   useEffect(() => {
     const close = (event) => event.key === 'Escape' && onClose()
     window.addEventListener('keydown', close)
@@ -399,6 +399,7 @@ function AvoidedNotice({ avoided }) {
  */
 function RouteView({ model, destination: chosen = null, evacuate = false, emergency = null, onBack, onThanks }) {
   const [stepFree, setStepFree] = useState(false)
+  const [objective, setObjective] = useState('shortest')
   // When the QR dialog was opened; the phone link's time limit starts then.
   const [qrOpenedAt, setQrOpenedAt] = useState(null)
   // A new object per press of "Walk me through it"; null when not flying.
@@ -408,9 +409,9 @@ function RouteView({ model, destination: chosen = null, evacuate = false, emerge
       const out = routeToNearestExit(model)
       return { route: out?.route ?? null, destination: out?.exit ?? null, avoided: [] }
     }
-    const route = routeFromKiosk(model, chosen, { stepFree })
-    return { route, destination: chosen, avoided: route ? closuresAvoided(model, kioskStart(model), chosen, { stepFree }) : [] }
-  }, [model, chosen, stepFree, evacuate])
+    const route = routeFromKiosk(model, chosen, { stepFree, objective })
+    return { route, destination: chosen, avoided: route ? closuresAvoided(model, kioskStart(model), chosen, { stepFree, objective }) : [] }
+  }, [model, chosen, stepFree, objective, evacuate])
   const { route, destination, avoided } = plan
   const back = <button type="button" onClick={onBack} className="flex items-center gap-2 rounded-xl border-[3px] border-ink-900 bg-white px-5 py-3 text-lg font-bold"><ArrowLeft className="h-5 w-5" />Choose another place</button>
   if (evacuate && !route) return <div className="space-y-4 rounded-2xl border-[3px] border-ink-900 bg-red-50 p-6">
@@ -453,10 +454,20 @@ function RouteView({ model, destination: chosen = null, evacuate = false, emerge
         className={`flex items-center gap-2 rounded-xl border-[3px] border-ink-900 px-5 py-3 text-base font-bold ${stepFree ? 'bg-blue-600 text-white' : 'bg-white text-ink-900 hover:bg-brand-100'}`}>
         <Accessibility className="h-5 w-5" />Lifts only
       </button>}
+      {!evacuate && <label className="flex items-center gap-2 rounded-xl border-[3px] border-ink-900 bg-white px-3 py-2 text-sm font-bold text-ink-900">
+        Route preference
+        <select aria-label="Route preference" value={objective} onChange={(event) => setObjective(event.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1.5">
+          <option value="shortest">Shortest distance</option>
+          <option value="fastest">Fastest estimate</option>
+        </select>
+      </label>}
       <ThankYouButton onClick={onThanks} />
     </div>}
     <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(320px,1fr)_2fr]">
       <section className={`flex min-h-0 flex-col gap-3 rounded-2xl border-[3px] border-ink-900 bg-white p-5 ${evacuate ? 'shadow-[5px_5px_0_0_#16a34a]' : 'shadow-[5px_5px_0_0_#160f0f]'}`}>
+        {model.navigationManifest?.review_status !== 'verified' && <p role="note" className="rounded-lg border-2 border-amber-700 bg-amber-50 px-3 py-2 text-sm font-semibold leading-5 text-amber-950">
+          Preview route: the campus graph is generated from plans and still requires on-site verification.
+        </p>}
         <div>
           <p className={`text-sm font-semibold uppercase tracking-widest ${evacuate ? 'text-green-700' : 'text-slate-500'}`}>{evacuate ? 'Nearest exit from reception' : 'From reception to'}</p>
           <h2 className="text-3xl font-black leading-tight text-ink-900">{destination.name}</h2>
@@ -464,7 +475,7 @@ function RouteView({ model, destination: chosen = null, evacuate = false, emerge
           <p className="mt-1 flex flex-wrap items-center gap-x-4 text-lg font-semibold text-slate-600">
             <span>{destination.floorName}</span>
             <span className="flex items-center gap-1 whitespace-nowrap"><Footprints className="h-5 w-5 text-brand-500" />{Math.round(route.distanceM)} m</span>
-            <span className="flex items-center gap-1 whitespace-nowrap"><Clock className="h-5 w-5 text-brand-500" />{formatDuration(route.durationS)}</span>
+            <span className="flex items-center gap-1 whitespace-nowrap"><Clock className="h-5 w-5 text-brand-500" />{formatDuration(route.durationS)} estimate</span>
           </p>
         </div>
         <p className={`rounded-xl border-[3px] border-ink-900 p-4 text-lg font-semibold leading-7 ${evacuate ? 'bg-green-50 text-green-950' : 'bg-blue-50 text-blue-950'}`}>
@@ -501,7 +512,7 @@ function RouteView({ model, destination: chosen = null, evacuate = false, emerge
         </button>
       </section>
     </div>
-    {qrOpenedAt !== null && <PhoneQrDialog destination={destination} stepFree={stepFree} evacuate={evacuate} openedAt={qrOpenedAt} onClose={() => setQrOpenedAt(null)} />}
+    {qrOpenedAt !== null && <PhoneQrDialog destination={destination} stepFree={stepFree} evacuate={evacuate} objective={objective} graphVersion={model.graphVersion} openedAt={qrOpenedAt} onClose={() => setQrOpenedAt(null)} />}
   </div>
 }
 

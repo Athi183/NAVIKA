@@ -1,0 +1,182 @@
+{
+  "schema_version": "navika-navigation-manifest-1",
+  "graph_version": "nav-c96cdcc1f7032a3f",
+  "generated_from": "frontend/public/data/MGeorge_nav, Ramanujan_nav, and campus walkable graph JSON",
+  "review_status": "auto_generated_requires_review",
+  "validation": {
+    "passed": true,
+    "unreachable_destination_count": 0,
+    "unreachable_destinations": [],
+    "note": "References, non-negative costs, and graph reachability from the kiosk were checked; physical walkability is not established by this check."
+  },
+  "buildings": [
+    {
+      "name": "M. George Block",
+      "review_status": "auto_generated_requires_review",
+      "floors": [
+        {
+          "floor": 0,
+          "nodes": 156,
+          "edges": 156,
+          "review_status": "auto_generated_requires_review"
+        },
+        {
+          "floor": 1,
+          "nodes": 439,
+          "edges": 476,
+          "review_status": "auto_generated_requires_review"
+        },
+        {
+          "floor": 2,
+          "nodes": 421,
+          "edges": 454,
+          "review_status": "auto_generated_requires_review"
+        },
+        {
+          "floor": 3,
+          "nodes": 445,
+          "edges": 475,
+          "review_status": "auto_generated_requires_review"
+        },
+        {
+          "floor": 4,
+          "nodes": 396,
+          "edges": 423,
+          "review_status": "auto_generated_requires_review"
+        }
+      ],
+      "vertical_edges": 120
+    },
+    {
+      "name": "Ramanujan Block",
+      "review_status": "auto_generated_requires_review",
+      "floors": [
+        {
+          "floor": "R0",
+          "nodes": 83,
+          "edges": 84,
+          "review_status": "auto_generated_requires_review"
+        },
+        {
+          "floor": "R1",
+          "nodes": 83,
+          "edges": 83,
+          "review_status": "auto_generated_requires_review"
+        },
+        {
+          "floor": "R2",
+          "nodes": 63,
+          "edges": 63,
+          "review_status": "auto_generated_requires_review"
+        },
+        {
+          "floor": "R3",
+          "nodes": 58,
+          "edges": 57,
+          "review_status": "auto_generated_requires_review"
+        },
+        {
+          "floor": "R4",
+          "nodes": 80,
+          "edges": 80,
+          "review_status": "auto_generated_requires_review"
+        },
+        {
+          "floor": "R5",
+          "nodes": 73,
+          "edges": 73,
+          "review_status": "auto_generated_requires_review"
+        },
+        {
+          "floor": "R6",
+          "nodes": 70,
+          "edges": 73,
+          "review_status": "auto_generated_requires_review"
+        }
+      ],
+      "vertical_edges": 44
+    }
+  ],
+  "outdoor": {
+    "nodes": 128,
+    "edges": 130,
+    "review_status": "auto_generated_requires_review"
+  },
+  "files": [
+    {
+      "path": "MGeorge_nav/building.json",
+      "sha256": "6251d0898c311a4c05b0246e58e153a1b7c4da81aa828501b1ceb61b32c6058c",
+      "bytes": 27759
+    },
+    {
+      "path": "MGeorge_nav/floor_00_walkable_graph.json",
+      "sha256": "73e37925e466c0418364045ffe76bb8ccacc130382f6cc75ef065734270b4844",
+      "bytes": 39711
+    },
+    {
+      "path": "MGeorge_nav/floor_01_walkable_graph.json",
+      "sha256": "62243e6ca2e114cf3e2f8012c4fb93fa27a23e85640d3b476601e40cd62501f3",
+      "bytes": 104029
+    },
+    {
+      "path": "MGeorge_nav/floor_02_walkable_graph.json",
+      "sha256": "d9fdd6cd0711c63adac770100a128a3194fe1b105950bbb6edc7d212748e1470",
+      "bytes": 104738
+    },
+    {
+      "path": "MGeorge_nav/floor_03_walkable_graph.json",
+      "sha256": "bfa3d253aca52006d9628cca1ba00ea2c2358d4d8b4ce95d5ecd886823cd56a8",
+      "bytes": 107688
+    },
+    {
+      "path": "MGeorge_nav/floor_04_walkable_graph.json",
+      "sha256": "a37026824b33ecf9cae345514d55a855866525c07da7f3ebac8028c8da23b31e",
+      "bytes": 102388
+    },
+    {
+      "path": "MGeorge_nav/site_graph.json",
+      "sha256": "b4d6c7c68bd86cc4c6a7ab2ad0b244d3e6ea87d47d602bb8853409859e0d66f5",
+      "bytes": 115471
+    },
+    {
+      "path": "Ramanujan_nav/building.json",
+      "sha256": "62331aeb3a038f537d5e583815706789d8e54825688a09b2bda00d3991c87372",
+      "bytes": 12728
+    },
+    {
+      "path": "Ramanujan_nav/floor_R0_walkable_graph.json",
+      "sha256": "25c067957e8fd227c66b570f0bfa7c375f9e71f128f2ad5c99f7140335c00e8a",
+      "bytes": 31255
+    },
+    {
+      "path": "Ramanujan_nav/floor_R1_walkable_graph.json",
+      "sha256": "d8267beb42d77412482ea19dfcdb69c33fdab899958065aa042b7147a0514573",
+      "bytes": 29268
+    },
+    {
+      "path": "Ramanujan_nav/floor_R2_walkable_graph.json",
+      "sha256": "6b3984f71ddf31656ddd1dd4a09746616ee0db4acb97c4844cbebcea5bd85479",
+      "bytes": 29214
+    },
+    {
+      "path": "Ramanujan_nav/floor_R3_walkable_graph.json",
+      "sha256": "366bdfc270518499d893a70735e07666dca87bcf6858b0433f3d301f344dcd06",
+      "bytes": 27143
+    },
+    {
+      "path": "Ramanujan_nav/floor_R4_walkable_graph.json",
+      "sha256": "f2dca0648aa97ac5192cfa9a7d7ec159c1b8351d5731b552bb5ae82985ee5772",
+      "bytes": 28893
+    },
+    {
+      "path": "Ramanujan_nav/floor_R5_walkable_graph.json",
+      "sha256": "f12e9e25335ed87765c80c4a2f0cdd71d095e7e9dcd9bd9f1a96677a0238c5b5",
+      "bytes": 27769
+    },
+    {
+      "path": "Ramanujan_nav/floor_R6_walkable_graph.json",
+      "sha256": "88a0de1c625741c0815773ce347770fd8e88464e48388899333f391a5e2440de",
+      "bytes": 26198
+    }
+  ]
+}
