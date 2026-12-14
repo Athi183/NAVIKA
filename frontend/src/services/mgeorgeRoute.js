@@ -91,9 +91,16 @@ export async function loadBuilding() {
   const floors = await loadFloors(building, DATA_BASE)
   // Outdoor campus paths (scripts/build_campus_nav_graph.py); optional.
   const site = await fetchJson('site_graph.json').catch(() => null)
+  const ramanujanDisplay = await fetchJson('display_floors.json', RAMANUJAN_BASE).catch(() => null)
   // Ramanujan Block over the bridge; optional.
   const ramanujan = await fetchJson('building.json', RAMANUJAN_BASE)
-    .then(async (annex) => ({ building: annex, floors: await loadFloors(annex, RAMANUJAN_BASE) }))
+    .then(async (annex) => ({
+      building: annex,
+      floors: await loadFloors(annex, RAMANUJAN_BASE),
+      displayFloors: annex.display_floors?.length
+        ? await loadFloors({ floors: annex.display_floors }, RAMANUJAN_BASE)
+        : [],
+    }))
     .catch(() => null)
   // Storey outlines for the 3D campus view (scripts/build_campus_massing.py); optional.
   const massing = await fetchJson('campus_massing.json', '/data').catch(() => null)
@@ -103,7 +110,16 @@ export async function loadBuilding() {
   // `?terrain=preview` shows them before that.
   const terrainFile = await fetchJson('campus_terrain.json', '/data').catch(() => null)
   const terrain = terrainFile && (terrainFile.ready || new URLSearchParams(window.location.search).get('terrain') === 'preview') ? terrainFile : null
-  return { ...prepareBuilding(building, floors, site, ramanujan ? [ramanujan] : []), massing, osm, terrain, navigationManifest, graphVersion: navigationManifest?.graph_version ?? null }
+  const prepared = prepareBuilding(building, floors, site, ramanujan ? [ramanujan] : [])
+  const displayFloors = new Map(
+    [...(prepared.displayFloors ?? []), ...(ramanujanDisplay?.floors ?? [])]
+      .map((floor) => [floor.floor_number, floor]),
+  )
+  return {
+    ...prepared,
+    displayFloors: [...displayFloors.values()],
+    massing, osm, terrain, navigationManifest, graphVersion: navigationManifest?.graph_version ?? null,
+  }
 }
 
 /** Ground height in metres above the main entrance at a map point outside; 0 without terrain. */
@@ -218,6 +234,9 @@ export function prepareBuilding(building, floors, site = null, annexes = []) {
   return {
     building,
     floors: prepared,
+    // Display-only floors are rendered beside the route, but never enter the
+    // routing graph or destination search.
+    displayFloors: annexes.flatMap((annex) => annex.displayFloors ?? []),
     byFloor,
     nodes,
     shafts,
@@ -856,13 +875,23 @@ export function routeScene(model, route, destination) {
     const [low, high] = span.get(buildingOf(floor)) ?? [Infinity, -Infinity]
     span.set(buildingOf(floor), [Math.min(low, levelOf(floor)), Math.max(high, levelOf(floor))])
   }
+  const displayFloors = span.has('ramanujan') ? (model.displayFloors ?? []).map((floor) => floor.floor_number) : []
+  const routePoints = [...route.legs.flatMap((leg) => leg.points), destination.entrance_xy || destination.xy]
+  const routeFocus = routeBounds(routePoints, 30, outside ? 15 : 4)
+  const slabPoints = span.has('ramanujan') ? (model.displayFloors ?? []).flatMap((floor) => floor.slab_polygon) : []
+  const focus = slabPoints.length ? {
+    minX: Math.min(routeFocus.minX, ...slabPoints.map(([x]) => x)) - 3,
+    maxX: Math.max(routeFocus.maxX, ...slabPoints.map(([x]) => x)) + 3,
+    minY: Math.min(routeFocus.minY, ...slabPoints.map(([, y]) => y)) - 3,
+    maxY: Math.max(routeFocus.maxY, ...slabPoints.map(([, y]) => y)) + 3,
+  } : routeFocus
   return {
     outside,
-    floors: model.floors.map((floor) => floor.floor_number).filter((key) => {
+    floors: [...new Set([...model.floors.map((floor) => floor.floor_number).filter((key) => {
       const range = span.get(buildingOf(key))
       return range && levelOf(key) >= range[0] && levelOf(key) <= range[1]
-    }),
-    focus: routeBounds([...route.legs.flatMap((leg) => leg.points), destination.entrance_xy || destination.xy], 30, outside ? 15 : 4),
+    }), ...displayFloors])],
+    focus,
   }
 }
 

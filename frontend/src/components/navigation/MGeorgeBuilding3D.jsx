@@ -152,6 +152,35 @@ function FloorModel({ floor, wallHeight, showLabels, highlightId, onPick, onPick
   </group>
 }
 
+function DisplayOnlyFloor({ floor, wallHeight }) {
+  const geometry = useMemo(() => {
+    const [first, ...rest] = floor.slab_polygon
+    const shape = new THREE.Shape()
+    shape.moveTo(first[0], first[1])
+    rest.forEach(([x, y]) => shape.lineTo(x, y))
+    shape.closePath()
+    return new THREE.ExtrudeGeometry(shape, { depth: 0.12, bevelEnabled: false })
+  }, [floor.slab_polygon])
+  const tagPoint = floor.slab_polygon.reduce((best, point) => [Math.min(best[0], point[0]), Math.max(best[1], point[1])], [Infinity, -Infinity])
+  return <group>
+    <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
+      <meshStandardMaterial color="#D9D9D9" roughness={1} side={THREE.DoubleSide} />
+    </mesh>
+    <WallMeshes segments={floor.segments} color={WALL_COLOUR} height={wallHeight} thickness={0.14} />
+    <Suspense fallback={null}>
+      {floor.labels.map((place) => <Billboard key={place.id} position={xz(place.xy, LABEL_HEIGHT)}>
+        <Text font={LABEL_FONT} fontSize={0.62} color="#DEE2E6" outlineWidth={0.06} outlineColor={BACKGROUND}
+          maxWidth={7} textAlign="center" anchorX="center" anchorY="middle">{place.name}</Text>
+      </Billboard>)}
+      <Billboard position={[tagPoint[0] + 2, 1.5, -tagPoint[1] - 2]}>
+        <Text font={LABEL_FONT} fontSize={2.0} color="#ffffff" outlineWidth={0.1} outlineColor={BACKGROUND} anchorX="left" anchorY="middle">
+          {`${floor.name.toUpperCase()} (RAMANUJAN)`}
+        </Text>
+      </Billboard>
+    </Suspense>
+  </group>
+}
+
 // Always drawn on top so walls never hide the user's position or direction.
 const onTop = { depthTest: false, depthWrite: false, transparent: true }
 
@@ -549,14 +578,16 @@ export default function MGeorgeBuilding3D({ model, floors, labelFloors = floors,
   // Second Floor ('R2', stack_level 3) is level with M. George's Third Floor
   // and the bridge between them is flat.
   const siteLevel = model.site?.level_floor ?? model.kiosk.floor
-  const storey = useCallback((floor) => (floor === 'site' ? siteLevel : model.byFloor.get(floor)?.stack_level ?? levelOfFloor(floor)), [model, siteLevel])
+  const storey = useCallback((floor) => (floor === 'site' ? siteLevel : model.byFloor.get(floor)?.stack_level
+    ?? model.displayFloors?.find((item) => item.floor_number === floor)?.stack_level
+    ?? levelOfFloor(floor)), [model, siteLevel])
   const shown = useMemo(() => [...floors].sort((a, b) => storey(a) - storey(b)), [floors, storey])
   const levels = useMemo(() => [...new Set(shown.map(storey))], [shown, storey])
   const levelY = useCallback((floor) => Math.max(0, levels.indexOf(storey(floor))) * FLOOR_GAP, [levels, storey])
   const usedShafts = useMemo(() => new Set((route?.transitions ?? []).map((item) => item.shaft).filter(Boolean)), [route])
   const { kiosk } = model
   const area = focus || (() => {
-    const textures = shown.map((n) => model.byFloor.get(n).rooms?.texture).filter(Boolean)
+    const textures = shown.map((n) => (model.byFloor.get(n) ?? model.displayFloors?.find((item) => item.floor_number === n))?.rooms?.texture).filter(Boolean)
     if (!textures.length) return { minX: -60, maxX: 70, minY: -20, maxY: 40 }
     return {
       minX: Math.min(...textures.map((t) => t.origin_xy[0])), maxX: Math.max(...textures.map((t) => t.origin_xy[0] + t.width_m)),
@@ -631,10 +662,16 @@ export default function MGeorgeBuilding3D({ model, floors, labelFloors = floors,
       <SiteGround site={model.site} onPick={onPick} ground={ground} labelSize={route ? 2.4 : massing ? 3.4 : 6} labelLift={massing ? 8 : 0} hidden={hiddenSiteLabels} />
     </group>}
 
-    {shown.map((number) => <group key={number} position={[0, levelY(number), 0]}>
-      <FloorModel floor={model.byFloor.get(number)} wallHeight={wallHeight} showLabels={labelFloors.includes(number)}
-        highlightId={destination?.floor === number ? destination.id : null} onPick={onPick} onPickPoint={onPickPoint} labelScale={route ? 1 : 1.6} />
-    </group>)}
+    {shown.map((number) => {
+      const floor = model.byFloor.get(number)
+      const displayFloor = model.displayFloors?.find((item) => item.floor_number === number)
+      return <group key={number} position={[0, levelY(number), 0]}>
+        {displayFloor
+          ? <DisplayOnlyFloor floor={displayFloor} wallHeight={wallHeight} />
+          : floor && <FloorModel floor={floor} wallHeight={wallHeight} showLabels={labelFloors.includes(number)}
+            highlightId={destination?.floor === number ? destination.id : null} onPick={onPick} onPickPoint={onPickPoint} labelScale={route ? 1 : 1.6} />}
+      </group>
+    })}
     {massing && model.massing && <CampusBlocks massing={model.massing} siteLevel={siteLevel} bridges={model.bridges} onPickBuilding={onPickBuilding} night={night} />}
     {massing && model.site && <group position={[0, levelY(siteLevel), 0]}><StreetLamps graph={model.site.graph} ground={ground} night={night} /></group>}
     {massing && model.osm && <CampusOsmLayer osm={model.osm} ground={ground} night={night}
