@@ -61,3 +61,6 @@ data/original_sources/m_george/*.jpg
 
 # Closures set by staff at run time (backend/closures.py)
 backend/closures_state.json
+# Large detector-generated review candidates; the manual review manifest and
+# generated route graph/audit are the review artifacts tracked in the repo.
+public/data/campus_walkable_review_candidates.json

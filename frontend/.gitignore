@@ -28,3 +28,7 @@ public/data/Ramanujan_F*/
 public/data/floor_slab_footprints.json
 # Built standalone viewer, embedded by the kiosk preview.
 public/ramanujan-viewer/
+# Local review-page copy and auto-detected candidate data are generated from
+# the canonical review source and are not needed in version control.
+public/review/
+public/data/campus_walkable_review_candidates.json

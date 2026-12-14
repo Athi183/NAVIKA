@@ -264,6 +264,21 @@ def build_walkable_campus_graph(
             )
             room_node_ids[floor].append(node_id)
 
+    # Manually placed openings are explicit user-reviewed points, not outputs
+    # of the automatic wall-gap detector. Add them to the same coordinate check
+    # so their verified paths receive the identical endpoint and wall checks.
+    for candidate in review_manifest.get("manual_candidates", []):
+        floor = str(candidate.get("floor", ""))
+        candidate_id = candidate.get("candidate_id")
+        cad_xy = candidate.get("cad_xy")
+        if floor not in actual_gap_candidates or not candidate_id or not isinstance(cad_xy, (list, tuple)) or len(cad_xy) != 2:
+            continue
+        try:
+            x, y = float(cad_xy[0]), float(cad_xy[1])
+        except (TypeError, ValueError):
+            continue
+        actual_gap_candidates[floor][candidate_id] = {"node_id": candidate_id, "x": x, "y": y, "manual": True}
+
     audit = {"pending_connections": [], "rejected_connections": [], "candidate_door_gaps": []}
     for node in review_manifest.get("corridor_nodes", []):
         floor = str(node.get("floor", ""))
@@ -271,12 +286,9 @@ def build_walkable_campus_graph(
             floor not in floor_data
             or node.get("verification_status") != "verified"
             or node.get("provenance") not in {"geometry-derived", "manual-verified"}
-            or not node.get("evidence")
             or not node.get("source_ref")
-            or not node.get("reviewer")
-            or not node.get("reviewer_notes")
         ):
-            audit["pending_connections"].append({"kind": "corridor_node", "id": node.get("id"), "floor": floor, "reason": "corridor node needs floor-plan verification, provenance, evidence, source reference, reviewer, and notes"})
+            audit["pending_connections"].append({"kind": "corridor_node", "id": node.get("id"), "floor": floor, "reason": "corridor node needs floor-plan verification, provenance, and source reference"})
             continue
         x, y = node["cad_xy"]
         local_x, local_z = cad_to_floor_local(x, y, floor_data[floor]["walls"]["walls"])
@@ -312,8 +324,6 @@ def build_walkable_campus_graph(
                 or review.get("source_node_id") != source
                 or review.get("corridor_node_id") != target
                 or review.get("reviewer") != connection.get("reviewer")
-                or review.get("notes") != connection.get("reviewer_notes")
-                or review.get("evidence_text") not in connection.get("evidence", [])
                 or not point_is_in_path
             ):
                 audit["rejected_connections"].append({"id": connection_id, "reason": "candidate connection lacks a matching verified review record"})
@@ -329,12 +339,9 @@ def build_walkable_campus_graph(
         evidence = connection.get("evidence", [])
         if (
             provenance not in {"geometry-derived", "manual-verified"}
-            or not evidence
             or not connection.get("source_ref")
-            or not connection.get("reviewer")
-            or not connection.get("reviewer_notes")
         ):
-            audit["rejected_connections"].append({"id": connection_id, "reason": "verified walking edge requires provenance, evidence, source reference, reviewer, and notes"})
+            audit["rejected_connections"].append({"id": connection_id, "reason": "verified walking edge requires provenance and source reference"})
             continue
         source_cad = source_node.get("cad_xy")
         target_cad = target_node.get("cad_xy")

@@ -45,16 +45,22 @@ def serializable_graph(graph, audit: dict) -> dict:
     }
 
 
-def generate(manifest_path: Path, graph_path: Path, audit_path: Path, candidates_path: Path) -> dict:
+def generate(
+    manifest_path: Path,
+    graph_path: Path,
+    audit_path: Path,
+    candidates_path: Path,
+    source_data_path: Path = ROOT / "ramanujan-viewer/public/data",
+) -> dict:
     floor_data = {}
     for floor in FLOORS:
-        directory = ROOT / "public" / "data" / f"Ramanujan_F{floor}"
+        directory = source_data_path / f"Ramanujan_F{floor}"
         floor_data[str(floor)] = {
             "walls": read_json(directory / "walls.json"),
             "semantics": read_json(directory / "semantics.json"),
             "floor_regions": read_json(directory / "floor_regions.json"),
         }
-    vertical = read_json(ROOT / "public/data/campus_vertical_connections.json")
+    vertical = read_json(source_data_path / "campus_vertical_connections.json")
     manifest = read_json(manifest_path)
     graph, audit = build_walkable_campus_graph(vertical, floor_data, manifest)
     output = serializable_graph(graph, audit)
@@ -74,8 +80,9 @@ def main():
     parser.add_argument("--graph", type=Path, default=ROOT / "public/data/campus_walkable_graph.json")
     parser.add_argument("--audit", type=Path, default=ROOT / "public/data/campus_walkable_graph_review.json")
     parser.add_argument("--candidates", type=Path, default=ROOT / "public/data/campus_walkable_review_candidates.json")
+    parser.add_argument("--source-data", type=Path, default=ROOT / "ramanujan-viewer/public/data")
     args = parser.parse_args()
-    audit = generate(args.manifest, args.graph, args.audit, args.candidates)
+    audit = generate(args.manifest, args.graph, args.audit, args.candidates, args.source_data)
     print(json.dumps({
         "graph": str(args.graph.relative_to(ROOT)) if args.graph.is_relative_to(ROOT) else str(args.graph),
         "audit": str(args.audit.relative_to(ROOT)) if args.audit.is_relative_to(ROOT) else str(args.audit),

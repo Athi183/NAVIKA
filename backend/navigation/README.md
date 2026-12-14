@@ -24,28 +24,36 @@ added.
 and combines those nodes with the confirmed vertical graph. Candidate gaps stay
 review-only. Walking edges enter the routeable graph only from
 `walkable_connections_review.json` after they have explicit verification,
-provenance, evidence, and a CAD path that does not intersect extracted walls.
+provenance, and a CAD path that does not intersect extracted walls. Reviewer
+notes and evidence text are optional metadata.
 The generated graph and audit are written to
 `public/data/campus_walkable_graph.json` and
 `public/data/campus_walkable_graph_review.json`.
 
 ## Reviewing candidate door gaps
 
-Regenerate the review candidate data, then serve the repository with Vite and
-open `/review/walkable-connections.html`:
+From the frontend folder, start Vite and open
+`http://localhost:5173/review/walkable-connections.html`. The frontend's
+predev step copies the review page and all seven floors' CAD and semantic files
+into its public directory:
 
 ```bash
-python3 backend/navigation/tools/generate_walkable_campus_graph.py
+cd frontend
 npm run dev
 ```
 
-The local review page shows the candidate in the source CAD plan, its two
-supporting wall segments, nearby semantic labels, room-boundary suggestions,
-and nearby mapped connector landings. Candidate associations stay suggestions.
+The review page covers Ground Floor and Floors 1–6. It starts in manual mode:
+tap **Place missing door**, then tap the confirmed opening on the plan. The
+page records only the opening points you select; it does not require the
+detector's candidate markers. If continuing a previous review, use **Load
+saved manifest** first; decisions are also kept in this browser's local
+storage. The source files are read from `ramanujan-viewer/public/data` by
+default. Nearby place and connector matches are suggestions and must be checked.
 To approve a connection, inspect the plan, select the room or connector it
-serves, enter or reuse a corridor junction ID and its CAD point, provide
-reviewer/evidence notes, and inspect the path through the opening. Save as
-verified and download `walkable_connections_review.json`; replace
+serves, pick a corridor point on the map, and tap route points to trace the
+path through the opening. The page fills the corridor ID and coordinates from
+the tap; reviewer name, evidence, and notes are optional. Save as verified and
+download `walkable_connections_review.json`; replace
 `backend/navigation/walkable_connections_review.json` with that reviewed file.
 Pending or rejected records never create routeable edges. The generator also
 checks the submitted path endpoints and rejects any segment intersecting an

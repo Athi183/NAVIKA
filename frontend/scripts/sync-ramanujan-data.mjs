@@ -1,7 +1,7 @@
 // Copies the Ramanujan floor data from the viewer (its single source of truth)
 // into this app's public/data. Runs automatically before `npm run dev` and
 // `npm run build`; the copies are git-ignored.
-import { cpSync, existsSync, readdirSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,10 +19,19 @@ if (!existsSync(source)) {
 }
 
 const entries = readdirSync(source).filter((name) => name.startsWith('Ramanujan_F') || name === 'floor_slab_footprints.json')
+mkdirSync(target, { recursive: true })
 for (const name of entries) {
   cpSync(join(source, name), join(target, name), { recursive: true })
 }
 console.log(`sync-ramanujan-data: copied ${entries.join(', ')}`)
+
+const reviewSource = join(here, '../../public/review/walkable-connections.html')
+const reviewTarget = join(here, '../public/review')
+if (existsSync(reviewSource)) {
+  mkdirSync(reviewTarget, { recursive: true })
+  cpSync(reviewSource, join(reviewTarget, 'walkable-connections.html'))
+  console.log('sync-ramanujan-data: copied the walkable connection review page')
+}
 
 // Embed the standalone viewer build unchanged so the kiosk preview uses the
 // same full semantic model as ramanujan-viewer, rather than a second renderer.

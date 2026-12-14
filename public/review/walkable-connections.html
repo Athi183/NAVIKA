@@ -24,14 +24,21 @@
     .list-controls { display: flex; gap: 6px; padding: 10px; }
     .list-controls select { min-width: 0; flex: 1; }
     #candidateList { max-height: calc(100vh - 265px); overflow: auto; padding: 0 7px 8px; }
-    .candidate-row { display: grid; width: 100%; grid-template-columns: 9px minmax(0, 1fr); gap: 8px; padding: 8px; border: 0; border-radius: 7px; background: white; text-align: left; }
+    .candidate-row { position: relative; display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px; padding: 3px 4px; border-radius: 7px; }
     .candidate-row:hover, .candidate-row.selected { background: #e8f2f8; }
+    .candidate-row-select { display: grid; min-width: 0; grid-template-columns: 9px minmax(0, 1fr); gap: 8px; padding: 6px 4px; border: 0; background: transparent; text-align: left; }
+    .point-menu { position: relative; }
+    .point-menu summary { width: 28px; padding: 2px 5px; border-radius: 5px; cursor: pointer; text-align: center; font-size: 20px; line-height: 1.2; list-style: none; }
+    .point-menu summary::-webkit-details-marker { display: none; }
+    .point-menu summary:hover, .point-menu[open] summary { background: #dbe7ef; }
+    .point-menu button { position: absolute; z-index: 5; top: 100%; right: 0; min-width: 130px; padding: 8px 10px; border: 1px solid #d5dde4; border-radius: 7px; background: #fff; color: #b42318; box-shadow: 0 4px 12px #17212b20; text-align: left; }
     .status-dot { width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: #e7a526; }
     .status-dot.verified { background: #16834a; } .status-dot.rejected { background: #c0392b; }
     .candidate-row strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
     .candidate-row small { display: block; color: #64748b; font-size: 11px; }
     .map-toolbar { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid #e7edf1; }
     .map-toolbar .spacer { flex: 1; }
+    #coordinateReadout { min-width: 150px; color: #075985; font: 12px ui-monospace, monospace; }
     #floorPlan { display: block; width: 100%; height: calc(100vh - 228px); min-height: 490px; background: #fbfcfd; }
     .legend { display: flex; flex-wrap: wrap; gap: 12px; padding: 9px 12px; border-top: 1px solid #e7edf1; color: #526170; font-size: 11px; }
     .legend span { display: inline-flex; align-items: center; gap: 5px; }
@@ -59,25 +66,25 @@
 </head>
 <body>
   <header>
-    <div><h1>NAVIKA · Walkable Connection Review</h1><p>Ramanujan Block · Floors 4, 5, and 6 · source CAD coordinates</p></div>
-    <div class="toolbar"><button id="exportButton" class="button">Download review manifest</button><button id="reloadButton" class="button secondary">Reload generated data</button></div>
+    <div><h1>NAVIKA · Walkable Connection Review</h1><p>Ramanujan Block · Ground Floor and Floors 1–6 · source CAD coordinates</p></div>
+    <div class="toolbar"><button id="importButton" class="button secondary" type="button">Load saved manifest</button><input id="manifestFile" type="file" accept="application/json,.json" hidden /><button id="exportButton" class="button">Download review manifest</button><button id="reloadButton" class="button secondary">Reload generated data</button></div>
   </header>
-    <div class="notice"><b>Review gate:</b> orange wall-gap markers are candidates, not confirmed doors. Proximity, labels, or a wall-clear line alone do not verify access. Pale room polygons are context only and do not classify corridor space. A verified decision must include reviewer notes, evidence, a selected place/connector, a corridor node, and a checked CAD path.</div>
+    <div class="notice"><b>Review gate:</b> orange wall-gap markers are candidates, not confirmed doors. Proximity, labels, or a wall-clear line alone do not verify access. Pale room polygons are context only and do not classify corridor space. Confirm the selected place, corridor point, and CAD path visually before saving. To continue an earlier review, load its saved manifest first.</div>
   <p class="summary" id="summary">Loading review data…</p>
   <main>
     <section class="panel">
-      <h2>Door-gap candidates</h2>
-      <div class="list-controls"><select id="floorSelect" aria-label="Floor"><option value="4">Floor 4</option><option value="5">Floor 5</option><option value="6">Floor 6</option></select><select id="statusFilter" aria-label="Review status"><option value="all">All statuses</option><option value="pending">Pending</option><option value="verified">Verified</option><option value="rejected">Rejected</option></select></div>
+      <h2>Manually selected openings</h2>
+      <div class="list-controls"><select id="floorSelect" aria-label="Floor"><option value="G">Ground Floor</option><option value="1">Floor 1</option><option value="2">Floor 2</option><option value="3">Floor 3</option><option value="4" selected>Floor 4</option><option value="5">Floor 5</option><option value="6">Floor 6</option></select><select id="statusFilter" aria-label="Review status"><option value="all">All statuses</option><option value="pending">Pending</option><option value="verified">Verified</option><option value="rejected">Rejected</option></select></div>
       <div id="candidateList"></div>
     </section>
     <section class="panel">
-      <div class="map-toolbar"><b id="mapTitle">Floor plan</b><span class="spacer"></span><button id="fitFloorButton" class="button secondary">Fit floor</button><button id="zoomCandidateButton" class="button secondary">Zoom candidate</button></div>
-      <svg id="floorPlan" role="img" aria-label="CAD wall geometry, room regions, semantic places, and candidate doorway gaps"></svg>
-      <div class="legend"><span><i class="swatch wall"></i>Extracted wall</span><span><i class="swatch room"></i>Semantic place</span><span><i class="swatch"></i>Pending gap</span><span><i class="swatch" style="background:#16834a"></i>Verified review</span><span><i class="swatch" style="background:#c0392b"></i>Rejected</span></div>
+      <div class="map-toolbar"><b id="mapTitle">Floor plan</b><span id="coordinateReadout">Tap tools show CAD X, Y</span><span class="spacer"></span><button id="addManualDoorButton" class="button" type="button">Place missing door</button><button id="fitFloorButton" class="button secondary">Fit floor</button><button id="zoomCandidateButton" class="button secondary">Zoom candidate</button></div>
+      <svg id="floorPlan" role="img" aria-label="CAD wall geometry, semantic places, and manually selected door openings"></svg>
+      <div class="legend"><span><i class="swatch wall"></i>Extracted wall</span><span><i class="swatch room"></i>Semantic place</span><span><i class="swatch"></i>Opening pending review</span><span><i class="swatch" style="background:#16834a"></i>Verified opening</span><span><i class="swatch" style="background:#c0392b"></i>Rejected opening</span></div>
     </section>
     <section class="panel review-panel">
-      <h2>Candidate evidence and decision</h2>
-      <div class="detail" id="detail"><p class="muted">Select a candidate to inspect its local plan and evidence.</p></div>
+      <h2>Candidate review and decision</h2>
+      <div class="detail" id="detail"><p class="muted">Select a candidate to inspect its local plan.</p></div>
     </section>
   </main>
 <script>
@@ -86,49 +93,158 @@
   const el = (tag, attrs = {}, text = '') => { const item = document.createElementNS(svgNS, tag); for (const [key, value] of Object.entries(attrs)) item.setAttribute(key, value); if (text) item.textContent = text; return item }
   const html = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]))
   const $ = (id) => document.getElementById(id)
-  let data, manifest, floorFiles = {}, selectedId = null
+  const FLOORS = ['G', '1', '2', '3', '4', '5', '6']
+  const MANIFEST_STORAGE_KEY = 'navika.walkableConnectionReview.v1'
+  let data, manifest, verticalData, floorFiles = {}, selectedId = null, pickCorridor = false, tracingPath = false, addingManualDoor = false, pathTrace = []
 
   async function loadJson(url) { const response = await fetch(url); if (!response.ok) throw new Error(`Could not load ${url} (${response.status})`); return response.json() }
-  async function loadData() {
+  function emptyManifest() {
+    return { schema_version: 1, building: data.building, included_floors: FLOORS, candidate_reviews: {}, manual_candidates: [], corridor_nodes: [], connections: [] }
+  }
+
+  function validateManifest(value) {
+    if (!value || value.schema_version !== 1 || value.building !== data.building || !value.candidate_reviews || typeof value.candidate_reviews !== 'object' || Array.isArray(value.candidate_reviews) || !Array.isArray(value.corridor_nodes) || !Array.isArray(value.connections)) {
+      throw new Error('That file is not a compatible Ramanujan Block review manifest.')
+    }
+    return value
+  }
+
+  function persistManifest() {
+    try { localStorage.setItem(MANIFEST_STORAGE_KEY, JSON.stringify(manifest)) } catch { /* Download remains available when browser storage is disabled. */ }
+  }
+
+  async function loadData({ preserveManifest = false } = {}) {
     $('summary').textContent = 'Loading review data…'
-    data = await loadJson('/data/campus_walkable_review_candidates.json')
-    manifest = structuredClone(data.review_manifest || { schema_version: 1, building: data.building, included_floors: ['4','5','6'], candidate_reviews: {}, corridor_nodes: [], connections: [] })
-    manifest.candidate_reviews ||= {}; manifest.corridor_nodes ||= []; manifest.connections ||= []
+    const previousManifest = preserveManifest ? manifest : null
+    verticalData = await loadJson('/ramanujan-viewer/data/campus_vertical_connections.json')
+    data = { building: verticalData.building || 'Ramanujan Block', floors: {}, candidates: [] }
+    let savedManifest = null
+    if (!previousManifest) {
+      try {
+        const saved = localStorage.getItem(MANIFEST_STORAGE_KEY)
+        if (saved) savedManifest = validateManifest(JSON.parse(saved))
+      } catch { try { localStorage.removeItem(MANIFEST_STORAGE_KEY) } catch { /* Browser storage may be disabled. */ } }
+    }
+    manifest = structuredClone(previousManifest || savedManifest || emptyManifest())
+    manifest.candidate_reviews ||= {}; manifest.manual_candidates ||= []; manifest.corridor_nodes ||= []; manifest.connections ||= []
     floorFiles = {}
-    for (const floor of ['4','5','6']) {
+    for (const floor of FLOORS) {
       const [walls, semantics, regions] = await Promise.all([
         loadJson(`/data/Ramanujan_F${floor}/walls.json`),
         loadJson(`/data/Ramanujan_F${floor}/semantics.json`),
         loadJson(`/data/Ramanujan_F${floor}/floor_regions.json`),
       ])
       floorFiles[floor] = { walls: walls.walls, semantics: semantics.places, regions: regions.regions }
+      const xs = walls.walls.flatMap((wall) => [wall.x1, wall.x2]), ys = walls.walls.flatMap((wall) => [wall.y1, wall.y2])
+      const folder = `Ramanujan_F${floor}`
+      data.floors[floor] = { bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], wall_file: `public/data/${folder}/walls.json`, semantic_file: `public/data/${folder}/semantics.json` }
     }
-    selectedId = data.candidates.find((candidate) => candidate.floor === $('floorSelect').value)?.candidate_id || data.candidates[0]?.candidate_id || null
+    restoreManualCandidates()
+    selectedId = candidatesForFloor()[0]?.candidate_id || null
     renderAll()
   }
 
   function currentFloor() { return $('floorSelect').value }
-  function candidatesForFloor() { return data.candidates.filter((candidate) => candidate.floor === currentFloor()) }
+  function candidatesForFloor() {
+    return data.candidates.filter((candidate) => candidate.floor === currentFloor() && candidate.is_manual)
+  }
   function selected() { return data.candidates.find((candidate) => candidate.candidate_id === selectedId) }
   function statusFor(candidate) { return manifest.candidate_reviews[candidate.candidate_id]?.status || candidate.review_status || 'pending' }
 
+  function distanceToSegment(point, wall) {
+    const dx = wall.x2 - wall.x1, dy = wall.y2 - wall.y1
+    const t = Math.max(0, Math.min(1, ((point[0] - wall.x1) * dx + (point[1] - wall.y1) * dy) / (dx * dx + dy * dy || 1)))
+    return Math.hypot(point[0] - wall.x1 - t * dx, point[1] - wall.y1 - t * dy)
+  }
+
+  function makeManualCandidate(saved) {
+    const floor = String(saved.floor), point = saved.cad_xy.map(Number), source = floorFiles[floor]
+    const connectorNodes = (verticalData.nodes || []).filter((node) => String(node.floor) === floor && node.cad)
+    const placeNodeTypes = new Set(['classroom','laboratory','department','hall','toilet','facility','food','ramp','workshop','corridor','vacant'])
+    const nearbyPlaces = source.semantics.map((place) => {
+      const placeType = place.type
+      const connectorType = placeType === 'vertical_transport' ? 'lift' : placeType === 'staircase' ? 'stairs' : null
+      const matching = connectorType ? connectorNodes.filter((node) => node.type === connectorType && Math.hypot(Number(node.cad.x) - place.cadX, Number(node.cad.y) - place.cadY) <= 0.001) : []
+      const canBePlace = placeNodeTypes.has(placeType)
+      return {
+        id: place.id,
+        node_id: connectorType ? (matching.length === 1 ? matching[0].id : null) : (canBePlace ? `f${floor}:place:${place.id}` : null),
+        name: place.name,
+        semantic_type: placeType,
+        cad_xy: [place.cadX, place.cadY],
+        distance_from_gap: Number(Math.hypot(place.cadX - point[0], place.cadY - point[1]).toFixed(4)),
+        connector_mapping_match: connectorType ? matching.length === 1 : null,
+      }
+    }).filter((place) => place.distance_from_gap <= 30).sort((a, b) => a.distance_from_gap - b.distance_from_gap).slice(0, 12)
+    const nearbyConnectors = connectorNodes.map((node) => ({
+      node_id: node.id, name: node.name, connector_type: node.type,
+      cad_xy: [Number(node.cad.x), Number(node.cad.y)],
+      distance_from_gap: Number(Math.hypot(Number(node.cad.x) - point[0], Number(node.cad.y) - point[1]).toFixed(4)),
+      mapping_status: 'confirmed_physical_mapping_landing_access_unverified',
+    })).filter((node) => node.distance_from_gap <= 30).sort((a, b) => a.distance_from_gap - b.distance_from_gap)
+    const nearestWalls = source.walls.map((wall, index) => ({ wall, index, distance: distanceToSegment(point, wall) })).sort((a, b) => a.distance - b.distance).slice(0, 8)
+    return {
+      candidate_id: saved.candidate_id, floor, cad_xy: point, width_candidate: null,
+      candidate_method: 'Manually placed opening point. Confirm that a real door/opening is visible here.',
+      source_wall_segment_indices: nearestWalls.map((item) => item.index),
+      source_wall_segments: nearestWalls.map(({ wall }) => ({ id: wall.id, x1: wall.x1, y1: wall.y1, x2: wall.x2, y2: wall.y2 })),
+      nearby_places: nearbyPlaces, room_region_suggestions: [], nearby_connector_landings: nearbyConnectors,
+      review_status: manifest.candidate_reviews[saved.candidate_id]?.status || 'pending',
+      review_notes: '', reviewer: manifest.candidate_reviews[saved.candidate_id]?.reviewer || '',
+      is_manual: true,
+    }
+  }
+
+  function restoreManualCandidates() {
+    for (const saved of manifest.manual_candidates || []) {
+      if (data.candidates.some((candidate) => candidate.candidate_id === saved.candidate_id)) continue
+      data.candidates.push(makeManualCandidate(saved))
+    }
+  }
+
   function renderSummary() {
     const counts = { pending: 0, verified: 0, rejected: 0 }
-    for (const candidate of data.candidates) counts[statusFor(candidate)] = (counts[statusFor(candidate)] || 0) + 1
+    const visible = candidatesForFloor()
+    for (const candidate of visible) counts[statusFor(candidate)] = (counts[statusFor(candidate)] || 0) + 1
     const approvedEdges = manifest.connections.filter((connection) => connection.verification_status === 'verified' && connection.route_eligible).length
-    $('summary').textContent = `${data.candidates.length} gap candidates · ${counts.pending} pending · ${counts.verified} verified · ${counts.rejected} rejected · ${approvedEdges} verified walking-edge records in the manifest. CAD gap detections remain review evidence only.`
+    $('summary').textContent = `Floor ${currentFloor()} · ${visible.length} manually selected openings · ${counts.pending} pending · ${counts.verified} verified · ${counts.rejected} rejected · ${manifest.manual_candidates.length} manual openings saved across floors · ${approvedEdges} verified walking-edge records in the manifest.`
   }
 
   function renderList() {
     const list = $('candidateList'); list.replaceChildren()
     const filtered = candidatesForFloor().filter((candidate) => $('statusFilter').value === 'all' || statusFor(candidate) === $('statusFilter').value)
     for (const candidate of filtered) {
-      const button = document.createElement('button'); button.className = `candidate-row${candidate.candidate_id === selectedId ? ' selected' : ''}`
+      const row = document.createElement('div'); row.className = `candidate-row${candidate.candidate_id === selectedId ? ' selected' : ''}`
       const status = statusFor(candidate)
-      button.innerHTML = `<i class="status-dot ${html(status)}"></i><span><strong>${html(candidate.candidate_id)}</strong><small>(${candidate.cad_xy.map((n) => Number(n).toFixed(2)).join(', ')}) · ${html(status)}</small></span>`
-      button.addEventListener('click', () => { selectedId = candidate.candidate_id; renderAll() }); list.append(button)
+      const select = document.createElement('button'); select.type = 'button'; select.className = 'candidate-row-select'
+      select.innerHTML = `<i class="status-dot ${html(status)}"></i><span><strong>${html(candidate.candidate_id)}</strong><small>(${candidate.cad_xy.map((n) => Number(n).toFixed(2)).join(', ')}) · ${html(status)}</small></span>`
+      select.addEventListener('click', () => { selectedId = candidate.candidate_id; renderAll() })
+      const menu = document.createElement('details'); menu.className = 'point-menu'
+      const summary = document.createElement('summary'); summary.setAttribute('aria-label', `Actions for ${candidate.candidate_id}`); summary.title = 'Point actions'; summary.textContent = '⋮'
+      const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Delete point'
+      remove.addEventListener('click', () => deleteManualPoint(candidate))
+      menu.append(summary, remove); row.append(select, menu); list.append(row)
     }
-    if (!filtered.length) list.innerHTML = '<p class="muted" style="padding:8px">No candidates match this filter.</p>'
+    if (!filtered.length) list.innerHTML = '<p class="muted" style="padding:8px">No manual openings saved on this floor yet. Tap “Place missing door” and then tap the opening on the plan.</p>'
+  }
+
+  function deleteManualPoint(candidate) {
+    if (!window.confirm(`Delete ${candidate.candidate_id} and its saved review and connection, if any?`)) return
+    const review = manifest.candidate_reviews[candidate.candidate_id] || {}
+    const connectionIds = new Set(review.connection_ids || [])
+    const removedTargetIds = new Set(manifest.connections
+      .filter((connection) => connection.candidate_review_id === candidate.candidate_id || connectionIds.has(connection.id))
+      .map((connection) => connection.to))
+    manifest.connections = manifest.connections.filter((connection) => connection.candidate_review_id !== candidate.candidate_id && !connectionIds.has(connection.id))
+    delete manifest.candidate_reviews[candidate.candidate_id]
+    manifest.manual_candidates = manifest.manual_candidates.filter((item) => item.candidate_id !== candidate.candidate_id)
+    data.candidates = data.candidates.filter((item) => item.candidate_id !== candidate.candidate_id)
+    const stillUsedTargetIds = new Set(manifest.connections.map((connection) => connection.to))
+    manifest.corridor_nodes = manifest.corridor_nodes.filter((node) => !removedTargetIds.has(node.id) || stillUsedTargetIds.has(node.id))
+    if (selectedId === candidate.candidate_id) selectedId = candidatesForFloor()[0]?.candidate_id || null
+    pathTrace = []; pickCorridor = false; tracingPath = false
+    persistManifest(); renderAll()
+    $('summary').textContent += ` · Deleted ${candidate.candidate_id}`
   }
 
   function renderMap(zoom = true) {
@@ -139,7 +255,7 @@
     if (zoom && candidate) svg.setAttribute('viewBox', `${candidate.cad_xy[0] - 16} ${-candidate.cad_xy[1] - 12} 32 24`)
     else svg.setAttribute('viewBox', `${minX - 2} ${-maxY - 2} ${width + 4} ${height + 4}`)
     svg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
-    const group = el('g', { transform: 'scale(1,-1)' }); svg.append(group)
+    const group = el('g', { transform: 'scale(1,-1)', 'data-cad-layer': 'true' }); svg.append(group)
     for (const room of source.regions) {
       const polygon = room.polygon.map((point) => point.join(',')).join(' ')
       group.append(el('polygon', { points: polygon, fill: '#e7f0eb', 'fill-opacity': '.55', stroke: '#a9b8b1', 'stroke-width': '.08' }))
@@ -162,27 +278,90 @@
       const status = statusFor(item)
       const color = status === 'verified' ? '#16834a' : status === 'rejected' ? '#c0392b' : '#e7a526'
       const isSelected = item.candidate_id === candidate?.candidate_id
-      group.append(el('circle', { cx: item.cad_xy[0], cy: item.cad_xy[1], r: isSelected ? '.55' : '.28', fill: color, stroke: isSelected ? '#075985' : '#fff', 'stroke-width': isSelected ? '.22' : '.08', opacity: isSelected ? '1' : '.82', cursor: 'pointer' }))
+      const marker = el('circle', { cx: item.cad_xy[0], cy: item.cad_xy[1], r: isSelected ? '.55' : '.28', fill: color, stroke: isSelected ? '#075985' : '#fff', 'stroke-width': isSelected ? '.22' : '.08', opacity: isSelected ? '1' : '.82', cursor: 'pointer' })
+      marker.addEventListener('click', (event) => { if (tracingPath || pickCorridor || addingManualDoor) return; event.stopPropagation(); selectedId = item.candidate_id; pathTrace = []; renderAll() })
+      group.append(marker)
       if (isSelected) {
         const textGroup = el('g', { transform: `translate(${item.cad_xy[0]} ${-item.cad_xy[1]}) scale(1,-1)` })
         textGroup.append(el('text', { x: '.8', y: '.2', fill: '#075985', 'font-size': '.9', 'font-weight': '700' }, item.candidate_id))
         group.append(textGroup)
       }
     }
+    if (pathTrace.length) {
+      group.append(el('polyline', { points: pathTrace.map((point) => point.join(',')).join(' '), fill: 'none', stroke: '#0284c7', 'stroke-width': '.22', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))
+      pathTrace.forEach((point, index) => group.append(el('circle', { cx: point[0], cy: point[1], r: '.24', fill: index === 0 ? '#16834a' : '#0284c7', stroke: '#fff', 'stroke-width': '.08' })))
+    }
+    const endpoint = candidate && $('targetX')?.value !== '' && $('targetY')?.value !== '' && Number.isFinite(Number($('targetX').value)) && Number.isFinite(Number($('targetY').value))
+      ? [Number($('targetX').value), Number($('targetY').value)] : null
+    if (endpoint) group.append(el('circle', { cx: endpoint[0], cy: endpoint[1], r: '.36', fill: '#db2777', stroke: '#fff', 'stroke-width': '.1' }))
     $('mapTitle').textContent = `Floor ${floor} · ${candidate ? candidate.candidate_id : 'all geometry'}`
+    svg.onclick = handleFloorTap
+  }
+
+  function handleFloorTap(event) {
+    const layer = $('floorPlan').querySelector('[data-cad-layer]')
+    if (!layer) return
+    const screenPoint = $('floorPlan').createSVGPoint(); screenPoint.x = event.clientX; screenPoint.y = event.clientY
+    const cad = screenPoint.matrixTransform(layer.getScreenCTM().inverse())
+    let point = [Number(cad.x.toFixed(3)), Number(cad.y.toFixed(3))]
+    $('coordinateReadout').textContent = `CAD X ${point[0].toFixed(3)} · Y ${point[1].toFixed(3)}`
+    if (addingManualDoor) {
+      const floorToken = currentFloor() === 'G' ? 'G' : currentFloor().padStart(2, '0')
+      const coordinateToken = (value) => value.toFixed(3).replace('-', 'm').replace('.', 'p')
+      let saved = manifest.manual_candidates.find((item) => item.floor === currentFloor() && Math.hypot(item.cad_xy[0] - point[0], item.cad_xy[1] - point[1]) < 0.02)
+      if (!saved) {
+        saved = { candidate_id: `RAMANUJAN_BLOCK_${floorToken}_MANUAL_DOOR_${coordinateToken(point[0])}_${coordinateToken(point[1])}`, floor: currentFloor(), cad_xy: point, created_at: new Date().toISOString() }
+        manifest.manual_candidates.push(saved)
+      }
+      if (!data.candidates.some((candidate) => candidate.candidate_id === saved.candidate_id)) data.candidates.push(makeManualCandidate(saved))
+      selectedId = saved.candidate_id
+      addingManualDoor = false; $('addManualDoorButton').textContent = 'Place missing door'
+      persistManifest(); renderAll()
+      $('message').textContent = 'Manual opening point added. Confirm the door visually, choose its place or connector, then pick a corridor point and trace the path.'
+      return
+    }
+    if (pickCorridor) {
+      pickCorridor = false
+      $('targetX').value = point[0]; $('targetY').value = point[1]
+      const candidate = selected(), key = `${point[0].toFixed(2)}_${point[1].toFixed(2)}`
+      $('targetId').value = `f${currentFloor()}:corridor:${key}`
+      $('targetName').value = `Floor ${currentFloor()} corridor point near ${candidate.candidate_id}`
+      $('message').textContent = 'Corridor point set from the floor plan. Confirm that this point is in walkable corridor space.'
+      renderMap(false); return
+    }
+    if (tracingPath) {
+      const candidate = selected(), layer = $('floorPlan').querySelector('[data-cad-layer]')
+      const gap = $('floorPlan').createSVGPoint(); gap.x = candidate.cad_xy[0]; gap.y = candidate.cad_xy[1]
+      const gapScreen = gap.matrixTransform(layer.getScreenCTM())
+      if (Math.hypot(gapScreen.x - event.clientX, gapScreen.y - event.clientY) <= 18) point = candidate.cad_xy.map(Number)
+      else if ($('targetX').value !== '' && $('targetY').value !== '') {
+        const corridor = $('floorPlan').createSVGPoint(); corridor.x = Number($('targetX').value); corridor.y = Number($('targetY').value)
+        const corridorScreen = corridor.matrixTransform(layer.getScreenCTM())
+        if (Math.hypot(corridorScreen.x - event.clientX, corridorScreen.y - event.clientY) <= 18) point = [Number(corridor.x), Number(corridor.y)]
+      }
+      pathTrace.push(point)
+      $('cadPath').value = JSON.stringify(pathTrace, null, 2)
+      $('message').textContent = point === candidate.cad_xy ? 'Tapped gap snapped to its exact candidate coordinate.' : 'Path point added. Tap the plan to add the next point.'
+      renderMap(false)
+    }
   }
 
   function renderDetail() {
     const box = $('detail'), candidate = selected()
-    if (!candidate) { box.innerHTML = '<p class="muted">Select a candidate to inspect its local plan and evidence.</p>'; return }
+    if (!candidate) {
+      box.innerHTML = '<p class="muted">No manual openings saved on this floor yet. Choose “Place missing door” and tap the confirmed opening on the plan.</p>'
+      return
+    }
+    pathTrace = []
     const review = manifest.candidate_reviews[candidate.candidate_id] || {}
     const floorSources = data.floors[candidate.floor]
     const places = candidate.nearby_places.map((item) => `<li>${html(item.name)} <span class="muted">(${html(item.semantic_type)}, ${item.distance_from_gap} units)</span>${item.node_id ? `<br><code>${html(item.node_id)}</code>` : ' · no unambiguous connector node match'}</li>`).join('') || '<li>No semantic place lies within the candidate search radius.</li>'
     const regions = candidate.room_region_suggestions.map((item) => `<li>${html(item.name)} · boundary distance ${item.boundary_distance} source units</li>`).join('') || '<li>No room-region boundary nearby.</li>'
     const connectors = candidate.nearby_connector_landings.map((item) => `<li>${html(item.name)} (${html(item.connector_type)}) · ${item.distance_from_gap} units<br><code>${html(item.node_id)}</code></li>`).join('') || '<li>No mapped connector landing nearby.</li>'
     const walls = candidate.source_wall_segments.map((wall) => `<li><b>${html(wall.id)}</b>: (${wall.x1}, ${wall.y1}) → (${wall.x2}, ${wall.y2})</li>`).join('') || '<li>Candidate source wall segments unavailable.</li>'
+    const widthLabel = candidate.width_candidate == null ? 'manual point; width not estimated' : `${candidate.width_candidate} source units`
     box.innerHTML = `
-      <h3>${html(candidate.candidate_id)}</h3><div class="muted">Floor ${html(candidate.floor)} · source CAD XY (${candidate.cad_xy[0]}, ${candidate.cad_xy[1]}) · estimated opening width ${candidate.width_candidate} source units</div>
+      <h3>${html(candidate.candidate_id)}</h3><div class="muted">Floor ${html(candidate.floor)} · source CAD XY (${candidate.cad_xy[0]}, ${candidate.cad_xy[1]}) · opening width ${html(widthLabel)}</div>
       <p class="small">Source files: <code>${html(floorSources.wall_file)}</code> and <code>${html(floorSources.semantic_file)}</code>.</p>
       <p class="warning">${html(candidate.candidate_method)}. This is an opening candidate only; it does not establish a door, room entrance, corridor, or connector access.</p>
       <b class="small">Nearby semantic places</b><ul class="place-list">${places}</ul>
@@ -190,38 +369,58 @@
       <b class="small">Mapped lift/stair landing candidates</b><ul class="place-list">${connectors}</ul>
       <details><summary class="small">Relevant wall segments (${candidate.source_wall_segments.length})</summary><ul class="wall-list">${walls}</ul></details>
       <div class="field"><label for="decision">Review status</label><select id="decision"><option value="pending">Pending</option><option value="verified">Verified connection</option><option value="rejected">Rejected candidate</option></select></div>
-      <div class="field"><label for="reviewer">Reviewer</label><input id="reviewer" placeholder="Name or initials" /></div>
-      <div class="field"><label for="notes">Reviewer notes</label><textarea id="notes" placeholder="What does the plan show? Note any ambiguity."></textarea></div>
+      <div class="field"><label for="reviewer">Reviewer (optional)</label><input id="reviewer" placeholder="Name or initials" /></div>
       <div id="approvalFields">
         <div class="field"><label for="sourceNode">Place or confirmed connector served by this opening</label><select id="sourceNode"><option value="">Choose explicitly…</option>${candidate.nearby_places.filter((place) => place.node_id).map((place) => `<option value="${html(place.node_id)}">${html(place.name)} · ${html(place.semantic_type)} · ${html(place.node_id)}</option>`).join('')}</select></div>
         <div class="field"><label for="targetId">Corridor junction node ID (reuse an existing ID to join a corridor)</label><input id="targetId" placeholder="f4:corridor:north-junction" /></div>
         <div class="field"><label for="targetName">Corridor junction label</label><input id="targetName" placeholder="North corridor junction" /></div>
         <div class="grid2"><div class="field"><label for="targetX">Corridor point CAD X</label><input id="targetX" type="number" step="0.001" /></div><div class="field"><label for="targetY">Corridor point CAD Y</label><input id="targetY" type="number" step="0.001" /></div></div>
-        <div class="field"><label for="evidence">Evidence supporting the connection</label><textarea id="evidence" placeholder="For example: visible door leaf and opening on layer …, with clear corridor side …"></textarea></div>
+        <button id="pickCorridorButton" class="button secondary" type="button">Pick corridor point on plan</button>
         <div class="field"><label for="cadPath">CAD path [ [x,y], … ] from place/landing through this gap to corridor</label><textarea id="cadPath" placeholder="Build a draft path, then inspect and edit it against the plan."></textarea></div>
-        <button id="buildPathButton" class="button secondary" type="button">Draft path through selected gap</button>
+        <div class="actions"><button id="startTraceButton" class="button secondary" type="button">Start path trace</button><button id="undoTraceButton" class="button secondary" type="button">Undo tap</button><button id="clearTraceButton" class="button secondary" type="button">Clear trace</button><button id="finishTraceButton" class="button secondary" type="button">Finish trace</button></div>
+        <button id="buildPathButton" class="button secondary" type="button">Draft straight path</button>
+        <p class="small">Path tracing starts at the selected place’s mapped point. Tap intermediate route points in order and tap near the orange gap to snap to its exact coordinate. Finish at the corridor point you picked. CAD units are shown to three decimals; inspect every segment against the plan.</p>
         <p class="small">The graph generator checks this path against extracted wall segments. That check catches intersections but does not replace visual review of the doorway or corridor.</p>
       </div>
       <div class="actions"><button id="verifyButton" type="button">Save verified</button><button id="pendingButton" type="button">Save pending</button><button id="rejectButton" type="button">Save rejected</button></div>
       <div id="message" role="status"></div>
-      <p class="small">Verified approval exports one manual walking edge plus its corridor node. The edge stays out of the routable graph until you download the manifest, replace the review file, and regenerate.</p>`
+      <p class="small">This records your map review in the downloaded manifest. The current kiosk route graph does not update automatically.</p>`
     $('decision').value = review.status || candidate.review_status || 'pending'
     $('reviewer').value = review.reviewer || ''
-    $('notes').value = review.notes || ''
-    $('evidence').value = review.evidence_text || ''
     const approved = manifest.connections.find((connection) => connection.candidate_review_id === candidate.candidate_id)
     if (approved) {
+      pathTrace = (approved.cad_path || []).map((point) => point.map(Number))
       $('sourceNode').value = approved.from
       $('targetId').value = approved.to
       $('cadPath').value = JSON.stringify(approved.cad_path, null, 2)
       const corridor = manifest.corridor_nodes.find((node) => node.id === approved.to)
       if (corridor) { $('targetName').value = corridor.name || ''; $('targetX').value = corridor.cad_xy[0]; $('targetY').value = corridor.cad_xy[1] }
     }
+    $('pickCorridorButton').addEventListener('click', () => { pickCorridor = true; tracingPath = false; $('message').textContent = 'Tap a walkable point on the corridor side of the opening.' })
+    $('startTraceButton').addEventListener('click', () => {
+      const source = candidate.nearby_places.find((place) => place.node_id === $('sourceNode').value)
+      if (!source) { $('message').textContent = 'Choose the place or connector first so the path can start at its mapped point.'; return }
+      pathTrace = [source.cad_xy.map(Number)]; tracingPath = true; pickCorridor = false
+      $('cadPath').value = JSON.stringify(pathTrace, null, 2); $('message').textContent = 'Path trace started. Tap route points in order, including the selected gap and corridor endpoint.'; renderMap(false)
+    })
+    $('undoTraceButton').addEventListener('click', () => { pathTrace.pop(); $('cadPath').value = JSON.stringify(pathTrace, null, 2); renderMap(false) })
+    $('clearTraceButton').addEventListener('click', () => { pathTrace = []; tracingPath = false; $('cadPath').value = ''; renderMap(false) })
+    $('finishTraceButton').addEventListener('click', () => {
+      tracingPath = false
+      const source = candidate.nearby_places.find((place) => place.node_id === $('sourceNode').value)
+      const corridor = [Number($('targetX').value), Number($('targetY').value)]
+      const includesGap = pathTrace.some((point) => Math.hypot(point[0] - candidate.cad_xy[0], point[1] - candidate.cad_xy[1]) < 0.02)
+      const startsAtPlace = source && Math.hypot(pathTrace[0]?.[0] - source.cad_xy[0], pathTrace[0]?.[1] - source.cad_xy[1]) < 0.02
+      const endsAtCorridor = $('targetX').value !== '' && $('targetY').value !== '' && Number.isFinite(corridor[0]) && Number.isFinite(corridor[1]) && Math.hypot(pathTrace.at(-1)?.[0] - corridor[0], pathTrace.at(-1)?.[1] - corridor[1]) < 0.02
+      if (pathTrace.length < 3 || !includesGap || !startsAtPlace || !endsAtCorridor) { $('message').textContent = 'Trace from the selected place, through the gap, to the picked corridor point. Tap near the gap and corridor markers to snap the endpoints.'; return }
+      $('cadPath').value = JSON.stringify(pathTrace, null, 2); $('message').textContent = 'Trace finished. Check its last point and every segment before saving.'; renderMap(false)
+    })
     $('buildPathButton').addEventListener('click', () => {
       const source = candidate.nearby_places.find((place) => place.node_id === $('sourceNode').value)
       const targetX = Number($('targetX').value), targetY = Number($('targetY').value)
       if (!source || !Number.isFinite(targetX) || !Number.isFinite(targetY)) { $('message').textContent = 'Choose a source and enter the corridor-side CAD point first.'; return }
-      $('cadPath').value = JSON.stringify([source.cad_xy, candidate.cad_xy, [targetX, targetY]], null, 2)
+      pathTrace = [source.cad_xy, candidate.cad_xy, [targetX, targetY]]
+      $('cadPath').value = JSON.stringify(pathTrace, null, 2); renderMap(false)
       $('message').textContent = 'Draft created. Inspect every segment in the plan and edit if needed; the draft is not an approval.'
     })
     $('verifyButton').addEventListener('click', () => saveDecision('verified'))
@@ -232,8 +431,7 @@
   function saveDecision(status) {
     const candidate = selected(), message = $('message')
     if (!candidate) return
-    const reviewer = $('reviewer').value.trim(), notes = $('notes').value.trim()
-    if (!reviewer || !notes) { message.textContent = 'Add reviewer and notes before saving a decision.'; return }
+    const reviewer = $('reviewer').value.trim()
     const oldReview = manifest.candidate_reviews[candidate.candidate_id] || {}
     const oldConnectionIds = oldReview.connection_ids || []
     if (status === 'verified') {
@@ -241,12 +439,12 @@
       const source = candidate.nearby_places.find((place) => place.node_id === sourceId)
       const targetId = $('targetId').value.trim(), targetName = $('targetName').value.trim()
       const targetX = Number($('targetX').value), targetY = Number($('targetY').value)
-      const evidence = $('evidence').value.trim()
       let path
       try { path = JSON.parse($('cadPath').value) } catch { message.textContent = 'The CAD path must be valid JSON.'; return }
-      if (!source || !targetId || !targetName || !Number.isFinite(targetX) || !Number.isFinite(targetY) || !evidence || !Array.isArray(path) || path.length < 2) {
-        message.textContent = 'Verified approval needs a place/connector, corridor ID and CAD point, evidence, and a path.'; return
+      if (!source || !targetId || !targetName || !Number.isFinite(targetX) || !Number.isFinite(targetY) || !Array.isArray(path) || path.length < 2) {
+        message.textContent = 'Choose a place/connector, corridor point, and CAD path before saving.'; return
       }
+      if (!path.every((point) => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite))) { message.textContent = 'Every CAD path point must be a numeric [x, y] pair.'; return }
       if (!path.some((point) => Array.isArray(point) && point.length === 2 && Math.hypot(point[0] - candidate.cad_xy[0], point[1] - candidate.cad_xy[1]) < 0.02)) {
         message.textContent = 'Include this candidate gap coordinate in the reviewed CAD path.'; return
       }
@@ -254,14 +452,11 @@
       if (existingCorridor && (String(existingCorridor.floor) !== candidate.floor || Math.hypot(existingCorridor.cad_xy[0] - targetX, existingCorridor.cad_xy[1] - targetY) > 0.02)) {
         message.textContent = 'That corridor ID already exists at a different floor or coordinate. Reuse its exact point or choose a new ID.'; return
       }
-      if (existingCorridor && (existingCorridor.verification_status !== 'verified' || !existingCorridor.evidence?.length || !existingCorridor.source_ref)) {
-        message.textContent = 'The existing corridor node lacks verification evidence. Review its manifest record before reusing it.'; return
-      }
       manifest.connections = manifest.connections.filter((connection) => !oldConnectionIds.includes(connection.id) && connection.candidate_review_id !== candidate.candidate_id)
       if (!existingCorridor) manifest.corridor_nodes.push({
         id: targetId, floor: candidate.floor, cad_xy: [targetX, targetY], name: targetName,
         node_type: 'corridor_junction', verification_status: 'verified', provenance: 'manual-verified',
-        source_ref: candidate.candidate_id, evidence: [evidence], reviewer, reviewer_notes: notes,
+        source_ref: candidate.candidate_id, evidence: [], reviewer, reviewer_notes: '',
       })
       const edgeId = `walk:${candidate.candidate_id}:${sourceId}:${targetId}`
       manifest.connections.push({
@@ -270,39 +465,74 @@
         candidate_review_id: candidate.candidate_id,
         verification_status: 'verified', route_eligible: true,
         provenance: 'manual-verified', source_ref: candidate.candidate_id,
-        evidence: [evidence], reviewer, reviewer_notes: notes,
+        evidence: [], reviewer, reviewer_notes: '',
       })
       manifest.candidate_reviews[candidate.candidate_id] = {
-        status, floor: candidate.floor, reviewer, notes, evidence_text: evidence,
+        status, floor: candidate.floor, reviewer,
         reviewed_at: new Date().toISOString(), source_node_id: sourceId,
         corridor_node_id: targetId, connection_ids: [edgeId],
       }
     } else {
       manifest.connections = manifest.connections.filter((connection) => !oldConnectionIds.includes(connection.id) && connection.candidate_review_id !== candidate.candidate_id)
       manifest.candidate_reviews[candidate.candidate_id] = {
-        status, floor: candidate.floor, reviewer, notes, reviewed_at: new Date().toISOString(), connection_ids: [],
+        status, floor: candidate.floor, reviewer, reviewed_at: new Date().toISOString(), connection_ids: [],
       }
     }
     candidate.review_status = status
-    candidate.review_notes = notes
-    message.textContent = `Saved ${status} decision in this browser session. Download the manifest to use it in graph generation.`
+    candidate.review_notes = ''
+    const connectedCorridorIds = new Set(manifest.connections.map((connection) => connection.to))
+    manifest.corridor_nodes = manifest.corridor_nodes.filter((node) => connectedCorridorIds.has(node.id))
+    persistManifest()
+    message.textContent = `Saved ${status} decision in this browser and local storage. Download the manifest as a backup or to use it in graph generation.`
     renderAll()
   }
 
   function exportManifest() {
+    persistManifest()
     const blob = new Blob([JSON.stringify(manifest, null, 2) + '\n'], { type: 'application/json' })
     const url = URL.createObjectURL(blob), link = document.createElement('a')
     link.href = url; link.download = 'walkable_connections_review.json'; link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
-  function renderAll() { renderSummary(); renderList(); renderMap(true); renderDetail() }
-  $('floorSelect').addEventListener('change', () => { selectedId = candidatesForFloor()[0]?.candidate_id || null; renderAll() })
+  async function importManifest(file) {
+    try {
+      const imported = validateManifest(JSON.parse(await file.text()))
+      manifest = structuredClone(imported)
+      manifest.candidate_reviews ||= {}; manifest.corridor_nodes ||= []; manifest.connections ||= []
+      manifest.manual_candidates ||= []
+      data.candidates = data.candidates.filter((candidate) => !candidate.is_manual)
+      restoreManualCandidates()
+      persistManifest()
+      renderAll()
+      $('summary').textContent += ` · Loaded ${file.name}`
+    } catch (error) {
+      $('summary').textContent = `Could not load manifest: ${error.message}`
+    } finally {
+      $('manifestFile').value = ''
+    }
+  }
+
+  function renderAll() { renderSummary(); renderList(); renderDetail(); renderMap(true) }
+  $('floorSelect').addEventListener('change', () => { selectedId = candidatesForFloor()[0]?.candidate_id || null; pathTrace = []; pickCorridor = false; tracingPath = false; renderAll() })
   $('statusFilter').addEventListener('change', renderList)
   $('fitFloorButton').addEventListener('click', () => renderMap(false))
   $('zoomCandidateButton').addEventListener('click', () => renderMap(true))
   $('exportButton').addEventListener('click', exportManifest)
-  $('reloadButton').addEventListener('click', () => loadData().catch((error) => { $('summary').textContent = error.message }))
+  $('importButton').addEventListener('click', () => $('manifestFile').click())
+  $('manifestFile').addEventListener('change', (event) => { if (event.target.files[0]) importManifest(event.target.files[0]) })
+  $('reloadButton').addEventListener('click', () => loadData({ preserveManifest: true }).catch((error) => { $('summary').textContent = error.message }))
+  $('addManualDoorButton').addEventListener('click', () => {
+    if (addingManualDoor) {
+      addingManualDoor = false; $('addManualDoorButton').textContent = 'Place missing door'
+      $('coordinateReadout').textContent = 'Manual placement cancelled'; return
+    }
+    selectedId = candidatesForFloor()[0]?.candidate_id || null
+    addingManualDoor = true; pickCorridor = false; tracingPath = false
+    $('addManualDoorButton').textContent = 'Cancel placement'
+    $('coordinateReadout').textContent = 'Tap the confirmed door opening'
+    renderAll()
+  })
   loadData().catch((error) => { $('summary').textContent = `Could not load review data: ${error.message}. Run the graph generator first and open this page through the Vite server.` })
 })()
 </script>

@@ -1,10 +1,1020 @@
 {
   "schema_version": 1,
   "building": "Ramanujan Block",
-  "included_floors": ["G", "1", "2", "3", "4", "5", "6"],
+  "included_floors": [
+    "G",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6"
+  ],
   "coordinate_system": "CAD XY from public/data/Ramanujan_F{G,1,2,3,4,5,6}; corridor nodes and cad_path points must use these source coordinates",
-  "review_policy": "Only corridor nodes and walking edges with verification_status=verified, route_eligible=true, source evidence, and a wall-clear CAD path enter the routable graph.",
-  "candidate_reviews": {},
-  "corridor_nodes": [],
-  "connections": []
+  "review_policy": "Only explicitly verified, route-eligible connections with a same-floor CAD path that clears extracted walls enter the routable graph. Reviewer identity, evidence text, and notes are optional metadata.",
+  "candidate_reviews": {
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_001": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "mehrin",
+      "reviewed_at": "2026-12-13T19:51:58.295Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_002": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "mehrin",
+      "reviewed_at": "2026-12-13T19:52:22.031Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_003": {
+      "status": "verified",
+      "floor": "4",
+      "reviewer": "mehrin",
+      "reviewed_at": "2026-12-13T19:53:40.897Z",
+      "source_node_id": "f4:place:room_504",
+      "corridor_node_id": "f4:corridor:688.00_263.93",
+      "connection_ids": [
+        "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_003:f4:place:room_504:f4:corridor:688.00_263.93"
+      ]
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_004": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T19:53:53.857Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_005": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T19:56:35.753Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_006": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T19:56:46.541Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_007": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T19:56:56.734Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_008": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T19:57:11.892Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_009": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T19:57:19.218Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_010": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T19:57:29.069Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_011": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T19:57:35.835Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_012": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T19:57:42.009Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_013": {
+      "status": "verified",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:00:01.922Z",
+      "source_node_id": "f4:stairs:a",
+      "corridor_node_id": "f4:corridor:648.14_281.72",
+      "connection_ids": [
+        "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_013:f4:stairs:a:f4:corridor:648.14_281.72"
+      ]
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_014": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:00:15.143Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_015": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:00:20.073Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_016": {
+      "status": "verified",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:43:45.122Z",
+      "source_node_id": "f4:lift:b",
+      "corridor_node_id": "f4:corridor:727.39_276.05",
+      "connection_ids": [
+        "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_016:f4:lift:b:f4:corridor:727.39_276.05"
+      ]
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_017": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:01:18.426Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_018": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:01:42.348Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_019": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:01:48.934Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_020": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:01:55.285Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_021": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:02:00.017Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_022": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:02:04.784Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_023": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:02:10.082Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_024": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:02:18.159Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_025": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:21:01.676Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_026": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:20:56.397Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_027": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:04:36.407Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_028": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:04:41.973Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_029": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:04:47.023Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_030": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:04:53.480Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_031": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:21:09.336Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_032": {
+      "status": "verified",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:06:21.812Z",
+      "source_node_id": "f4:place:room_501",
+      "corridor_node_id": "f4:corridor:649.98_284.98",
+      "connection_ids": [
+        "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_032:f4:place:room_501:f4:corridor:649.98_284.98"
+      ]
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_033": {
+      "status": "verified",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:07:10.563Z",
+      "source_node_id": "f4:place:room_505",
+      "corridor_node_id": "f4:corridor:694.41_275.60",
+      "connection_ids": [
+        "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_033:f4:place:room_505:f4:corridor:694.41_275.60"
+      ]
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_034": {
+      "status": "verified",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:07:58.912Z",
+      "source_node_id": "f4:place:room_506",
+      "corridor_node_id": "f4:corridor:710.46_275.54",
+      "connection_ids": [
+        "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_034:f4:place:room_506:f4:corridor:710.46_275.54"
+      ]
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_035": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:08:05.482Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_036": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:08:11.883Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_037": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:21:25.228Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_038": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:08:49.070Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_039": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:09:00.058Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_040": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:21:39.629Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_041": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:09:48.816Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_042": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:09:54.157Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_043": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:09:58.787Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_044": {
+      "status": "verified",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:10:51.244Z",
+      "source_node_id": "f4:place:room_509",
+      "corridor_node_id": "f4:corridor:706.02_282.09",
+      "connection_ids": [
+        "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_044:f4:place:room_509:f4:corridor:706.02_282.09"
+      ]
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_045": {
+      "status": "verified",
+      "floor": "4",
+      "reviewer": "mehrin",
+      "reviewed_at": "2026-12-13T20:12:09.971Z",
+      "source_node_id": "f4:place:room_512",
+      "corridor_node_id": "f4:corridor:689.55_282.42",
+      "connection_ids": [
+        "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_045:f4:place:room_512:f4:corridor:689.55_282.42"
+      ]
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_046": {
+      "status": "verified",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:12:43.904Z",
+      "source_node_id": "f4:stairs:a",
+      "corridor_node_id": "f4:corridor:645.53_282.43",
+      "connection_ids": [
+        "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_046:f4:stairs:a:f4:corridor:645.53_282.43"
+      ]
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_047": {
+      "status": "verified",
+      "floor": "4",
+      "reviewer": "Fathima Mehrin V S",
+      "reviewed_at": "2026-12-13T20:13:45.698Z",
+      "source_node_id": "f4:place:room_510",
+      "corridor_node_id": "f4:corridor:698.12_281.98",
+      "connection_ids": [
+        "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_047:f4:place:room_510:f4:corridor:698.12_281.98"
+      ]
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_048": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:13:51.880Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_049": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:13:56.630Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_050": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:14:01.723Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_051": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:14:06.536Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_052": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:14:11.282Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_053": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:14:16.473Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_054": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:14:23.802Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_055": {
+      "status": "verified",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:14:53.656Z",
+      "source_node_id": "f4:place:engine_room",
+      "corridor_node_id": "f4:corridor:676.78_275.90",
+      "connection_ids": [
+        "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_055:f4:place:engine_room:f4:corridor:676.78_275.90"
+      ]
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_056": {
+      "status": "rejected",
+      "floor": "4",
+      "reviewer": "",
+      "reviewed_at": "2026-12-13T20:15:01.308Z",
+      "connection_ids": []
+    },
+    "RAMANUJAN_BLOCK_04_DOOR_CAND_057": {
+      "status": "verified",
+      "floor": "4",
+      "reviewer": "Mehrin",
+      "reviewed_at": "2026-12-13T20:15:39.042Z",
+      "source_node_id": "f4:place:room_504",
+      "corridor_node_id": "f4:corridor:683.58_275.81",
+      "connection_ids": [
+        "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_057:f4:place:room_504:f4:corridor:683.58_275.81"
+      ]
+    }
+  },
+  "corridor_nodes": [
+    {
+      "id": "f4:corridor:688.00_263.93",
+      "floor": "4",
+      "cad_xy": [
+        687.999,
+        263.932
+      ],
+      "name": "Floor 4 corridor point near RAMANUJAN_BLOCK_04_DOOR_CAND_003",
+      "node_type": "corridor_junction",
+      "verification_status": "verified",
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_003",
+      "evidence": [],
+      "reviewer": "mehrin",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "f4:corridor:648.14_281.72",
+      "floor": "4",
+      "cad_xy": [
+        648.145,
+        281.717
+      ],
+      "name": "Floor 4 corridor point near RAMANUJAN_BLOCK_04_DOOR_CAND_013",
+      "node_type": "corridor_junction",
+      "verification_status": "verified",
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_013",
+      "evidence": [],
+      "reviewer": "",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "f4:corridor:649.98_284.98",
+      "floor": "4",
+      "cad_xy": [
+        649.981,
+        284.977
+      ],
+      "name": "Floor 4 corridor point near RAMANUJAN_BLOCK_04_DOOR_CAND_032",
+      "node_type": "corridor_junction",
+      "verification_status": "verified",
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_032",
+      "evidence": [],
+      "reviewer": "",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "f4:corridor:694.41_275.60",
+      "floor": "4",
+      "cad_xy": [
+        694.409,
+        275.603
+      ],
+      "name": "Floor 4 corridor point near RAMANUJAN_BLOCK_04_DOOR_CAND_033",
+      "node_type": "corridor_junction",
+      "verification_status": "verified",
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_033",
+      "evidence": [],
+      "reviewer": "",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "f4:corridor:710.46_275.54",
+      "floor": "4",
+      "cad_xy": [
+        710.456,
+        275.535
+      ],
+      "name": "Floor 4 corridor point near RAMANUJAN_BLOCK_04_DOOR_CAND_034",
+      "node_type": "corridor_junction",
+      "verification_status": "verified",
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_034",
+      "evidence": [],
+      "reviewer": "",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "f4:corridor:706.02_282.09",
+      "floor": "4",
+      "cad_xy": [
+        706.025,
+        282.094
+      ],
+      "name": "Floor 4 corridor point near RAMANUJAN_BLOCK_04_DOOR_CAND_044",
+      "node_type": "corridor_junction",
+      "verification_status": "verified",
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_044",
+      "evidence": [],
+      "reviewer": "",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "f4:corridor:689.55_282.42",
+      "floor": "4",
+      "cad_xy": [
+        689.552,
+        282.416
+      ],
+      "name": "Floor 4 corridor point near RAMANUJAN_BLOCK_04_DOOR_CAND_045",
+      "node_type": "corridor_junction",
+      "verification_status": "verified",
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_045",
+      "evidence": [],
+      "reviewer": "mehrin",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "f4:corridor:645.53_282.43",
+      "floor": "4",
+      "cad_xy": [
+        645.535,
+        282.427
+      ],
+      "name": "Floor 4 corridor point near RAMANUJAN_BLOCK_04_DOOR_CAND_046",
+      "node_type": "corridor_junction",
+      "verification_status": "verified",
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_046",
+      "evidence": [],
+      "reviewer": "",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "f4:corridor:698.12_281.98",
+      "floor": "4",
+      "cad_xy": [
+        698.123,
+        281.978
+      ],
+      "name": "Floor 4 corridor point near RAMANUJAN_BLOCK_04_DOOR_CAND_047",
+      "node_type": "corridor_junction",
+      "verification_status": "verified",
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_047",
+      "evidence": [],
+      "reviewer": "Fathima Mehrin V S",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "f4:corridor:676.78_275.90",
+      "floor": "4",
+      "cad_xy": [
+        676.779,
+        275.902
+      ],
+      "name": "Floor 4 corridor point near RAMANUJAN_BLOCK_04_DOOR_CAND_055",
+      "node_type": "corridor_junction",
+      "verification_status": "verified",
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_055",
+      "evidence": [],
+      "reviewer": "",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "f4:corridor:683.58_275.81",
+      "floor": "4",
+      "cad_xy": [
+        683.575,
+        275.809
+      ],
+      "name": "Floor 4 corridor point near RAMANUJAN_BLOCK_04_DOOR_CAND_057",
+      "node_type": "corridor_junction",
+      "verification_status": "verified",
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_057",
+      "evidence": [],
+      "reviewer": "Mehrin",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "f4:corridor:727.39_276.05",
+      "floor": "4",
+      "cad_xy": [
+        727.387,
+        276.045
+      ],
+      "name": "Floor 4 corridor point near RAMANUJAN_BLOCK_04_DOOR_CAND_016",
+      "node_type": "corridor_junction",
+      "verification_status": "verified",
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_016",
+      "evidence": [],
+      "reviewer": "",
+      "reviewer_notes": ""
+    }
+  ],
+  "connections": [
+    {
+      "id": "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_003:f4:place:room_504:f4:corridor:688.00_263.93",
+      "from": "f4:place:room_504",
+      "to": "f4:corridor:688.00_263.93",
+      "floor": "4",
+      "edge_type": "walking",
+      "bidirectional": true,
+      "cad_path": [
+        [
+          687.61,
+          269.445
+        ],
+        [
+          687.8959,
+          263.6014
+        ],
+        [
+          687.999,
+          263.932
+        ]
+      ],
+      "candidate_review_id": "RAMANUJAN_BLOCK_04_DOOR_CAND_003",
+      "verification_status": "verified",
+      "route_eligible": true,
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_003",
+      "evidence": [],
+      "reviewer": "mehrin",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_013:f4:stairs:a:f4:corridor:648.14_281.72",
+      "from": "f4:stairs:a",
+      "to": "f4:corridor:648.14_281.72",
+      "floor": "4",
+      "edge_type": "walking",
+      "bidirectional": true,
+      "cad_path": [
+        [
+          644,
+          284.7
+        ],
+        [
+          648.1107,
+          281.7643
+        ],
+        [
+          648.145,
+          281.717
+        ]
+      ],
+      "candidate_review_id": "RAMANUJAN_BLOCK_04_DOOR_CAND_013",
+      "verification_status": "verified",
+      "route_eligible": true,
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_013",
+      "evidence": [],
+      "reviewer": "",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_032:f4:place:room_501:f4:corridor:649.98_284.98",
+      "from": "f4:place:room_501",
+      "to": "f4:corridor:649.98_284.98",
+      "floor": "4",
+      "edge_type": "walking",
+      "bidirectional": true,
+      "cad_path": [
+        [
+          657,
+          290.38
+        ],
+        [
+          650.118,
+          284.7496
+        ],
+        [
+          649.981,
+          284.977
+        ]
+      ],
+      "candidate_review_id": "RAMANUJAN_BLOCK_04_DOOR_CAND_032",
+      "verification_status": "verified",
+      "route_eligible": true,
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_032",
+      "evidence": [],
+      "reviewer": "",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_033:f4:place:room_505:f4:corridor:694.41_275.60",
+      "from": "f4:place:room_505",
+      "to": "f4:corridor:694.41_275.60",
+      "floor": "4",
+      "edge_type": "walking",
+      "bidirectional": true,
+      "cad_path": [
+        [
+          696.96,
+          269.43
+        ],
+        [
+          694.2713,
+          275.5476
+        ],
+        [
+          694.409,
+          275.603
+        ]
+      ],
+      "candidate_review_id": "RAMANUJAN_BLOCK_04_DOOR_CAND_033",
+      "verification_status": "verified",
+      "route_eligible": true,
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_033",
+      "evidence": [],
+      "reviewer": "",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_034:f4:place:room_506:f4:corridor:710.46_275.54",
+      "from": "f4:place:room_506",
+      "to": "f4:corridor:710.46_275.54",
+      "floor": "4",
+      "edge_type": "walking",
+      "bidirectional": true,
+      "cad_path": [
+        [
+          706.36,
+          269.41
+        ],
+        [
+          710.3871,
+          275.5476
+        ],
+        [
+          710.456,
+          275.535
+        ]
+      ],
+      "candidate_review_id": "RAMANUJAN_BLOCK_04_DOOR_CAND_034",
+      "verification_status": "verified",
+      "route_eligible": true,
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_034",
+      "evidence": [],
+      "reviewer": "",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_044:f4:place:room_509:f4:corridor:706.02_282.09",
+      "from": "f4:place:room_509",
+      "to": "f4:corridor:706.02_282.09",
+      "floor": "4",
+      "edge_type": "walking",
+      "bidirectional": true,
+      "cad_path": [
+        [
+          708.25,
+          287.575
+        ],
+        [
+          705.9696,
+          281.9373
+        ],
+        [
+          706.025,
+          282.094
+        ]
+      ],
+      "candidate_review_id": "RAMANUJAN_BLOCK_04_DOOR_CAND_044",
+      "verification_status": "verified",
+      "route_eligible": true,
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_044",
+      "evidence": [],
+      "reviewer": "",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_045:f4:place:room_512:f4:corridor:689.55_282.42",
+      "from": "f4:place:room_512",
+      "to": "f4:corridor:689.55_282.42",
+      "floor": "4",
+      "edge_type": "walking",
+      "bidirectional": true,
+      "cad_path": [
+        [
+          687.75,
+          287.605
+        ],
+        [
+          689.3162,
+          282.2756
+        ],
+        [
+          689.552,
+          282.416
+        ]
+      ],
+      "candidate_review_id": "RAMANUJAN_BLOCK_04_DOOR_CAND_045",
+      "verification_status": "verified",
+      "route_eligible": true,
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_045",
+      "evidence": [],
+      "reviewer": "mehrin",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_046:f4:stairs:a:f4:corridor:645.53_282.43",
+      "from": "f4:stairs:a",
+      "to": "f4:corridor:645.53_282.43",
+      "floor": "4",
+      "edge_type": "walking",
+      "bidirectional": true,
+      "cad_path": [
+        [
+          644,
+          284.7
+        ],
+        [
+          645.6377,
+          282.4745
+        ],
+        [
+          645.535,
+          282.427
+        ]
+      ],
+      "candidate_review_id": "RAMANUJAN_BLOCK_04_DOOR_CAND_046",
+      "verification_status": "verified",
+      "route_eligible": true,
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_046",
+      "evidence": [],
+      "reviewer": "",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_047:f4:place:room_510:f4:corridor:698.12_281.98",
+      "from": "f4:place:room_510",
+      "to": "f4:corridor:698.12_281.98",
+      "floor": "4",
+      "edge_type": "walking",
+      "bidirectional": true,
+      "cad_path": [
+        [
+          700.5,
+          287.56
+        ],
+        [
+          698.2608,
+          281.9912
+        ],
+        [
+          698.123,
+          281.978
+        ]
+      ],
+      "candidate_review_id": "RAMANUJAN_BLOCK_04_DOOR_CAND_047",
+      "verification_status": "verified",
+      "route_eligible": true,
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_047",
+      "evidence": [],
+      "reviewer": "Fathima Mehrin V S",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_055:f4:place:engine_room:f4:corridor:676.78_275.90",
+      "from": "f4:place:engine_room",
+      "to": "f4:corridor:676.78_275.90",
+      "floor": "4",
+      "edge_type": "walking",
+      "bidirectional": true,
+      "cad_path": [
+        [
+          675.5,
+          274.8
+        ],
+        [
+          676.6761,
+          276.2927
+        ],
+        [
+          676.779,
+          275.902
+        ]
+      ],
+      "candidate_review_id": "RAMANUJAN_BLOCK_04_DOOR_CAND_055",
+      "verification_status": "verified",
+      "route_eligible": true,
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_055",
+      "evidence": [],
+      "reviewer": "",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_057:f4:place:room_504:f4:corridor:683.58_275.81",
+      "from": "f4:place:room_504",
+      "to": "f4:corridor:683.58_275.81",
+      "floor": "4",
+      "edge_type": "walking",
+      "bidirectional": true,
+      "cad_path": [
+        [
+          687.61,
+          269.445
+        ],
+        [
+          683.3001,
+          275.5476
+        ],
+        [
+          683.575,
+          275.809
+        ]
+      ],
+      "candidate_review_id": "RAMANUJAN_BLOCK_04_DOOR_CAND_057",
+      "verification_status": "verified",
+      "route_eligible": true,
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_057",
+      "evidence": [],
+      "reviewer": "Mehrin",
+      "reviewer_notes": ""
+    },
+    {
+      "id": "walk:RAMANUJAN_BLOCK_04_DOOR_CAND_016:f4:lift:b:f4:corridor:727.39_276.05",
+      "from": "f4:lift:b",
+      "to": "f4:corridor:727.39_276.05",
+      "floor": "4",
+      "edge_type": "walking",
+      "bidirectional": true,
+      "cad_path": [
+        [
+          725,
+          277.75
+        ],
+        [
+          727.1465,
+          276.1269
+        ],
+        [
+          727.387,
+          276.045
+        ]
+      ],
+      "candidate_review_id": "RAMANUJAN_BLOCK_04_DOOR_CAND_016",
+      "verification_status": "verified",
+      "route_eligible": true,
+      "provenance": "manual-verified",
+      "source_ref": "RAMANUJAN_BLOCK_04_DOOR_CAND_016",
+      "evidence": [],
+      "reviewer": "",
+      "reviewer_notes": ""
+    }
+  ]
 }
