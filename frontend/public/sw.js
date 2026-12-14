@@ -1,5 +1,6 @@
 const CACHE_PREFIX = 'navika-offline-'
-const CACHE_NAME = `${CACHE_PREFIX}v1`
+const CACHE_NAME = `${CACHE_PREFIX}v2`
+const STATUS_URL = '/__navika_offline_status__'
 const FLOOR_KEYS = ['00', '01', '02', '03', '04']
 const MGEORGE_FLOORS = ['MGEORGE_00', 'MGEORGE_01', 'MGEORGE_02', 'MGEORGE_03', 'MGEORGE_04']
 const RAMANUJAN_FLOORS = ['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6']
@@ -50,7 +51,20 @@ self.addEventListener('install', (event) => {
     const indexText = await indexResponse.clone().text()
     const appBundles = [...indexText.matchAll(/(?:src|href)="([^"]*\/assets\/[^\"]+)"/g)].map((match) => match[1])
     await cache.put('/index.html', indexResponse)
-    await cache.addAll(['/', '/manifest.webmanifest', ...appBundles, ...NAV_DATA])
+    const requiredFiles = [...new Set(['/', '/manifest.webmanifest', ...appBundles, ...NAV_DATA])]
+    const results = await Promise.allSettled(requiredFiles.map(async (path) => {
+      const response = await fetch(path, { cache: 'reload' })
+      if (!response.ok) throw new Error(`${path} returned ${response.status}`)
+      await cache.put(path, response)
+    }))
+    const failedFiles = results.flatMap((result, index) => result.status === 'rejected' ? [requiredFiles[index]] : [])
+    await cache.put(STATUS_URL, new Response(JSON.stringify({
+      version: CACHE_NAME,
+      checkedAt: new Date().toISOString(),
+      required: requiredFiles.length + 1,
+      cached: results.filter((result) => result.status === 'fulfilled').length + 1,
+      failedFiles,
+    }), { headers: { 'Content-Type': 'application/json' } }))
     await self.skipWaiting()
   })())
 })
@@ -123,5 +137,37 @@ self.addEventListener('fetch', (event) => {
     } catch {
       return Response.error()
     }
+  })())
+})
+
+self.addEventListener('message', (event) => {
+  if (!['NAVIKA_OFFLINE_STATUS', 'NAVIKA_RETRY_OFFLINE_CACHE'].includes(event.data?.type)) return
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME)
+    const response = await cache.match(STATUS_URL)
+    let status = response ? await response.json() : {
+      version: CACHE_NAME,
+      checkedAt: null,
+      required: NAV_DATA.length,
+      cached: 0,
+      failedFiles: NAV_DATA,
+    }
+    if (event.data.type === 'NAVIKA_RETRY_OFFLINE_CACHE' && self.navigator.onLine && status.failedFiles.length) {
+      const previousFailedFiles = status.failedFiles
+      const results = await Promise.allSettled(previousFailedFiles.map(async (path) => {
+        const resource = await fetch(path, { cache: 'reload' })
+        if (!resource.ok) throw new Error(`${path} returned ${resource.status}`)
+        await cache.put(path, resource)
+      }))
+      const stillFailed = results.flatMap((result, index) => result.status === 'rejected' ? [previousFailedFiles[index]] : [])
+      status = {
+        ...status,
+        checkedAt: new Date().toISOString(),
+        cached: status.cached + results.filter((result) => result.status === 'fulfilled').length,
+        failedFiles: stillFailed,
+      }
+      await cache.put(STATUS_URL, new Response(JSON.stringify(status), { headers: { 'Content-Type': 'application/json' } }))
+    }
+    event.source?.postMessage({ type: 'NAVIKA_OFFLINE_STATUS', status })
   })())
 })

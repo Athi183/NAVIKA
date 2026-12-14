@@ -363,7 +363,7 @@ export default function Assistant() {
     <div className="space-y-5">
       <div className="relative rounded-2xl border-[3px] border-ink-900 bg-ink-900 p-5 shadow-[6px_6px_0_0_#d8151c]">
         <span className="absolute -top-3 left-5 -rotate-3 rounded-md border-[2px] border-ink-900 bg-accent-400 px-2 py-0.5 text-[10px] font-black uppercase tracking-[0.1em] text-ink-900">
-          Online now
+          NAVIKA ASSISTANT
         </span>
         <div className="flex items-center justify-between gap-4">
           <div>

@@ -11,6 +11,7 @@ import Departments from './pages/Departments'
 import PhoneRoute from './pages/PhoneRoute'
 import StaffClosures from './pages/StaffClosures'
 import SplashIntro from './components/SplashIntro'
+import OfflineStatus from './components/OfflineStatus'
 
 function AppShell() {
   const navigate = useNavigate()
@@ -41,6 +42,7 @@ function AppShell() {
 
   return (
     <div className="min-h-screen bg-cream-50 text-ink-900">
+      <OfflineStatus />
       <Header activeTab={activeTab} onSelect={handleSelect} />
       {/* The kiosk's navigation map uses the whole width of the wide screen. */}
       <main className={`mx-auto px-4 py-8 md:px-8 ${location.pathname === '/navigation' ? 'max-w-[1880px]' : 'max-w-7xl'}`}>

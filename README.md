@@ -8,9 +8,12 @@ The Flask backend powers the assistant, directory lookups, Malayalam speech,
 and staff-managed route closures.
 
 > **Project status:** the application and route graphs are working prototypes.
-> Route geometry, connector positions, and travel-time assumptions still need
-> on-site review before the directions should be treated as authoritative.
-> Phone guidance does not provide precise indoor GPS positioning.
+> A manual floor-plan review workflow records selected room/corridor paths,
+> but the reviewed graph is still partial: the latest audit has 7 room entrances
+> connected, 117 of 124 room nodes unconnected, and zero validated room-to-room
+> pairs. Route geometry, connector positions, and travel-time assumptions still
+> need review before directions should be treated as authoritative. Phone
+> guidance does not provide precise indoor GPS positioning.
 
 ## Architecture
 
@@ -29,10 +32,17 @@ flowchart TB
     Scene["Three.js / React Three Fiber<br/>Campus and 3D floor visualizations"]
     Graph["Frontend route service<br/>walkable graph · Dijkstra · route steps"]
     QR["QR route handoff<br/>/route?to=..."]
+    PWA["Service worker<br/>cached app shell and map assets"]
     UI --> Scene
     UI --> Graph
     Graph --> Scene
     Graph --> QR
+  end
+
+  subgraph Review[Graph review — manual, floor-plan based]
+    ReviewUI["Walkable connection reviewer<br/>Ground Floor through Floor 6"]
+    ReviewManifest["walkable_connections_review.json<br/>reviewed doors and CAD paths"]
+    ReviewUI --> ReviewManifest
   end
 
   subgraph API[Flask API — Gunicorn in container for deployment]
@@ -48,6 +58,7 @@ flowchart TB
   end
 
   RuntimeData --> Browser
+  ReviewManifest --> Scripts
   UI <-->|HTTPS JSON / audio| Endpoints
   QR --> Phone["Phone route page<br/>step progression · GPS outdoors · motion indoors"]
 ```
@@ -73,12 +84,17 @@ JavaScript.
   destination and route options in a time-limited URL. Phone progress can use
   motion sensors where supported; GPS is used outdoors only. Indoor phone
   positioning is not survey-grade or guaranteed.
+- **Offline browser mode:** the production service worker pre-caches the app
+  shell, JavaScript/CSS bundles, navigation graphs, floor geometry, and campus
+  map data. A cache-status banner reports incomplete setup. The phone must have
+  opened the app while online, or reach a local web server, before scanning a
+  QR route offline. The worker does not cache backend API responses.
 - **Route closures:** the staff page can mark an area, shaft, or inter-building
   link closed. Routing can avoid closures and has an emergency exit route mode.
   Updating closures requires a backend and the staff key.
-- **Assistant:** campus questions use semantic retrieval and a hosted Groq
-  model. English browser speech and server-generated Malayalam audio are
-  available through different paths.
+- **Assistant:** campus questions use semantic retrieval and a Groq model by
+  default, with local Ollama available for disconnected deployments. English
+  browser speech and server-generated Malayalam audio use separate paths.
 
 ## Navigation and spatial data
 
@@ -89,9 +105,10 @@ walkable floor graphs, walls, and room/destination metadata from
 `frontend/public/data/MGeorge_nav/` and `frontend/public/data/Ramanujan_nav/`.
 For a chosen start and destination it runs Dijkstra over the generated graph,
 then assembles per-floor route legs, connector transitions, turn instructions,
-route drawing geometry, and an estimated duration. The graph can join the
-M. George Block, Ramanujan Block, and modeled outdoor campus paths where
-connector/link data exists.
+route drawing geometry, and an estimated duration. The data includes M. George
+Block, Ramanujan Block, and modeled outdoor campus paths, but coverage and
+verification vary. The manual review graph described below is not yet wired as
+the visitor app's runtime graph.
 
 Route options include step-free routing and evacuation routing. Travel-time
 values use assumptions such as walking speed, stair time, lift wait, and lift
@@ -141,6 +158,39 @@ The spatial data falls into three useful groups:
 Spatial CSV exports are used as review/RAG documents when included in the
 ingestion corpus; the runtime router reads the graph JSON, not the CSV exports.
 
+### Manual walkable-connection review
+
+The repository includes a browser-based review tool for the Ramanujan Block
+plans, covering Ground Floor and Floors 1–6. Start the frontend and open
+[`/review/walkable-connections.html`](http://localhost:5173/review/walkable-connections.html).
+The tool lets a reviewer mark a doorway, select the room or connector it
+serves, place a corridor point, trace a path, and save or download the review
+manifest. It checks traced path segments against extracted wall geometry, but a
+reviewer must still confirm the opening and its connectivity against the plan.
+
+The review manifest is
+[`backend/navigation/walkable_connections_review.json`](backend/navigation/walkable_connections_review.json).
+The graph generator combines its explicitly verified entries with the
+vertical-connector data and writes `public/data/campus_walkable_graph.json` and
+`public/data/campus_walkable_graph_review.json` at the repository root. These
+root-level review outputs are audit artifacts; they are not automatically the
+same graph as the kiosk's `frontend/public/data/*_walkable_graph.json` runtime
+assets. Regenerating or editing one does not, by itself, update the visitor
+app's graph.
+
+Current audit snapshot: the generated graph has 171 nodes and 136 edges,
+including vertical connector edges. Twelve reviewed walking connections
+produce 16 directed walking edges; seven of 124 room nodes have verified
+entrances, 117 room nodes remain unconnected, and zero complete room-to-room
+pairs are validated. The graph also lists rejected paths, including segments
+that intersect walls. Therefore the reviewer helps build and audit the source
+graph, but end-to-end room navigation is not yet ready. Rebuild and inspect the
+graph after reviewing connections; do not treat a successful geometry check as
+proof of a usable route.
+
+Review and regeneration commands, data policy, and route query examples are in
+[`backend/navigation/README.md`](backend/navigation/README.md).
+
 **Review matters:** a generated connection is only as accurate as the source
 plan, layer interpretation, alignment, door detection, connector mapping, and
 human review. Some alignments and bridge dimensions remain estimates. Review
@@ -171,15 +221,25 @@ index must be built or securely supplied before full RAG answers are available.
 Use `/api/health` for process liveness and `/api/ready` to check embeddings,
 FAISS, and the configured model.
 
-The `Refresh official MITS RAG data` GitHub Actions workflow checks sitemap
-changes daily and can run a forced refresh monthly or manually. A successful
-refresh updates the versioned source corpus and crawl report. Its scheduled job
-is configured to publish refreshed artifacts from GitHub Actions; review that
-workflow's permissions and publication behavior before enabling it for a
-deployment. The crawl is bounded at 1,600 pages and records failed, empty, and
-still-queued URLs. Index output is controlled by `NAVIKA_INDEX_ROOT` and
-`NAVIKA_ACTIVE_INDEX_FILE`; deployments must make the built index available to
-the backend runtime.
+For document identities, source URLs, content hashes, document/chunk versions,
+index release manifests, validation, activation, and rollback, see the
+dedicated [RAG pipeline guide](docs/RAG_PIPELINE.md). The knowledge base uses
+local files and a SQLite place catalog; this repository does not configure a
+hosted PostgreSQL or hosted vector database.
+
+The `Refresh official MITS RAG data` GitHub Actions workflow checks the sitemap
+daily at **03:19 UTC (08:49 India time)** and runs a forced full refresh on the
+first of each month at **03:41 UTC (09:11 India time)**. It can also be started
+manually. When the sitemap changes or a forced run is requested, it crawls up
+to 1,600 pages, validates and builds a versioned FAISS release, records the
+crawl state, and pushes the refreshed corpus, crawl report, active pointer,
+and index artifacts to `main` using the workflow's `contents: write`
+permission. The daily check depends on sitemap URLs and `lastmod`; the monthly
+refresh is a backstop for content edits not reflected there. A successful
+GitHub refresh does **not** automatically transfer the index to a separately
+hosted campus computer. Index paths are controlled by `NAVIKA_INDEX_ROOT` and
+`NAVIKA_ACTIVE_INDEX_FILE`; deployments must make the release available to the
+backend runtime.
 The SQLite file at `rag/data/spatial/navika_places.db` is a generated local
 catalog for place lookup, not a hosted PostgreSQL database. Rebuild it after
 changing place/navigation data. There is no PostgreSQL service in this project.
@@ -215,6 +275,8 @@ generated JSON and frontend Dijkstra.
 | Query understanding | Python preprocessing, NLU, conversation context; Groq client | Intent/entity extraction and follow-ups |
 | RAG | LangChain, sentence-transformers, FAISS; Groq or Ollama | Retrieval and cloud or local answer generation |
 | Navigation | JavaScript Dijkstra at runtime; Python NetworkX/graph utilities in tools | Walkable graph routing and data analysis |
+| Offline web app | Service Worker, Cache API, Web App Manifest | Cache the production frontend and navigation assets on a device |
+| Automation | GitHub Actions, Python | Scheduled official-site corpus and FAISS refresh |
 | Spatial processing | Python, ezdxf, IfcOpenShell, NumPy, SciPy, Shapely, trimesh, Matplotlib | Convert/review architectural data |
 | Data formats | JSON, CSV, PNG, SQLite, FAISS artifacts | Runtime geometry, metadata, exports, retrieval |
 
@@ -223,6 +285,35 @@ are static JSON files. SQLite and FAISS are local generated files. Chat context
 is stored in backend process memory. Closure state is stored in a JSON file by
 default. Those last two choices are fine for a single-process demo, but they
 reset on restart and are not shared between multiple replicas.
+
+## Online, local, and offline operation
+
+NAVIKA has two model-provider modes. **Cloud mode** uses Groq and requires
+internet for answers. **Local mode** uses Ollama on the computer running the
+backend and can answer without internet only after the model, embedding model,
+FAISS release, source corpus, and any required speech models have been
+installed locally. `NAVIKA_OFFLINE_MODE=true` makes the RAG runtime use local
+model files only; it does not download or provision them.
+
+The documented `qwen3:4b` Ollama model is an example, not a hardware guarantee.
+Its weight-file size is not the total RAM required while answering; the model,
+backend, operating system, and prompt context all consume memory. Benchmark
+response speed and memory use on the intended campus host, and use a smaller
+quantized model if that machine cannot run the selected model reliably.
+
+The browser can calculate routes and render 3D views offline once the production
+site has been loaded and its service-worker cache is complete. API calls are
+intentionally network-only: chat, live closures, staff updates, and server
+speech need a reachable backend. A campus-hosted backend can be reached by
+phones over the local network while internet is unavailable, but a phone still
+needs a cached app or local site origin to open a QR link. Browser speech
+recognition may depend on a browser/vendor service, so typed questions are the
+reliable offline input unless local speech recognition has been configured.
+See [`docs/OFFLINE_MODE.md`](docs/OFFLINE_MODE.md) for setup and hardware
+considerations.
+
+Offline caching does not certify routes: the room-to-room graph is incomplete
+and the remaining geometry and connector links need human review.
 
 ## Repository map
 
@@ -248,6 +339,7 @@ NAVIKA_MAIN_PROJECT/
 │   ├── college/                  Curated college facts
 │   └── campus_levels/, campus_demo/ Supporting campus data and older demos
 ├── inspection_navigation/         Generated previews and audits for review
+├── public/                        Root-level manual-review page and graph audit outputs
 ├── knowledge_base/                Assistant source inventory/material
 └── docs/                          Architecture, navigation, handoff, deployment guides
 ```
@@ -276,7 +368,8 @@ npm run dev
 
 Open the URL printed by Vite, normally `http://localhost:5173`. The predev
 script syncs Ramanujan viewer data into the kiosk's public folder. Production
-build:
+build (the service worker and offline cache are enabled in production builds,
+not the Vite development server):
 
 ```bash
 npm run build
@@ -465,6 +558,7 @@ secrets, deployment, verification, and known limitations.
 - [docs/AWS_DEPLOYMENT.md](docs/AWS_DEPLOYMENT.md): Amplify and ECS deployment preparation and AWS steps
 - [docs/CLOUDFLARE_DEPLOYMENT.md](docs/CLOUDFLARE_DEPLOYMENT.md): single-origin Cloudflare Worker, static assets, and backend Container setup
 - [docs/OFFLINE_MODE.md](docs/OFFLINE_MODE.md): cloud and local model modes, offline navigation, setup requirements, and limitations
+- [docs/RAG_PIPELINE.md](docs/RAG_PIPELINE.md): source registry, scheduled crawling, chunking, embeddings, FAISS versioning, readiness, and rollback
 - [docs/CODEX_HANDOFF_REPORT.md](docs/CODEX_HANDOFF_REPORT.md): CAD-to-3D methodology and source-data caveats
 - [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md): original Phase-I project guide
 - [backend/navigation/README.md](backend/navigation/README.md): Python graph algorithms and manual review process

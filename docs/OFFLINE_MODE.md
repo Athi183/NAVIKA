@@ -21,18 +21,20 @@ Ollama lists the `qwen3:4b` model at roughly 2.5 GB of model weights; runtime me
 
 ## What works without internet after setup
 
-- Indoor/outdoor route calculation and 3D navigation data, once the app shell and route data have been cached in the browser.
+- Indoor/outdoor route calculation and 3D navigation data, after the app shell and route data have been cached in the browser. The route graph still contains candidate, unverified walkability data; caching does not make the route physically verified.
 - Text chat and RAG, when the local Ollama service, FAISS release, embedding model, and source data are available locally.
 - Malayalam TTS, when its model files are already cached locally.
 - SQLite place lookup and static campus directories.
 
-The production service worker caches the app shell and navigation JSON. A phone must first load the app at least once for the browser to install the service worker and cache the data. The kiosk and phone need a shared local network to reach a campus-hosted backend. A normal LAN IP over plain HTTP may not qualify as a secure browser context for service workers, microphone, or some device APIs; production local deployments should use a trusted HTTPS origin.
+The production service worker caches the app shell, built JavaScript/CSS, navigation graphs, floor geometry, and campus map data. It records whether any of those files failed to cache and NAVIKA shows a status message. Keep the page open after the first online visit until the service worker controls the page and setup completes; reload once if needed. A phone must visit the app at least once before it loses internet, or use a reachable local web server. QR links contain route parameters, not the app or map data.
+
+The service worker intentionally does not cache `/api/*`. This prevents old chat answers, closures, health checks, or speech responses from being presented as current. Offline route calculation and 3D maps run in the browser from cached static data. Chat requires a reachable backend; offline chat requires the local Flask/RAG/Ollama stack and its files to be installed on the host. The kiosk and phone need a shared local network to reach a campus-hosted backend. A normal LAN IP over plain HTTP may not qualify as a secure browser context for service workers, microphone, or some device APIs; production local deployments should use a trusted HTTPS origin.
 
 ## Still not fully offline
 
 - Website monitoring and fetching changed pages/PDFs need internet at synchronization time. Offline runtime uses the last successfully built knowledge-base release.
 - Browser Web Speech recognition can use a browser/vendor speech service. The current website voice-input path is not replaced by local transcription in this stage; use text input offline. The Python kiosk STT path uses local Whisper when offline mode is enabled. Malayalam transcription quality and speed depend on the selected cached Whisper model and hardware; validate it on the target device before relying on it.
-- Cloud mode necessarily depends on Groq and internet. Local mode is the no-external-LLM option.
+- Cloud mode necessarily depends on Groq and internet. Local mode is the no-external-LLM option, but it still needs a reachable local backend and preinstalled model/index files.
 - Malayalam voice quality should be checked locally with the installed VITS checkpoint; cache presence and audio output are machine-specific.
 - Offline QR navigation cannot bootstrap a never-before-opened app. The phone needs a cached app or a reachable local web server before scanning the route QR.
 
