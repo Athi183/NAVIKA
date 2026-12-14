@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ArrowUp, ChevronDown } from 'lucide-react'
+import { ArrowUp, BriefcaseBusiness, Building2, ChevronDown, GraduationCap, MapPinned, Users } from 'lucide-react'
 import Button from '../components/common/Button'
 import ChatMessage from '../components/ai/ChatMessage'
 import FacultyFlashcard from '../components/ai/FacultyFlashcard'
@@ -55,6 +55,84 @@ function createTimestamp() {
 // "that didn't come through right" moment.
 const MALAYALAM_SCRIPT_PATTERN = /[ഀ-ൿ]/
 
+// Match a student's question to the existing feature tiles. The answer
+// remains in chat; these links give the student a direct way to explore
+// the relevant page afterwards.
+function getRelatedSections(question) {
+  const text = (question || '').toLowerCase()
+  const sections = []
+
+  if (/\b(placement|placements|placed|recruiter|recruitment|salary|package|offers?)\b/.test(text)) {
+    sections.push({
+      label: 'Explore placements',
+      path: '/placements',
+      fallbackText: 'You can view batch-wise placement information on the Placements page. Select Explore placements below to see it.',
+      icon: BriefcaseBusiness,
+    })
+  }
+  if (/\b(admission|admissions|eligib\w*|apply|application|applications|keam|cut[ -]?off)\b/.test(text)) {
+    sections.push({
+      label: 'Explore admissions',
+      path: '/admissions',
+      fallbackText: 'Admission eligibility and application information are available on the Admissions page. Select Explore admissions below to see them.',
+      icon: GraduationCap,
+    })
+  }
+  if (/\b(departments?|branches?|courses?|programs?|programmes?|curriculum|syllabus)\b/.test(text)) {
+    sections.push({
+      label: 'Explore departments',
+      path: '/departments',
+      fallbackText: 'You can browse the college departments and courses on the Departments page. Select Explore departments below to see them.',
+      icon: Building2,
+    })
+  }
+  if (/\b(teacher|teachers|faculty|professor|professors|hod|principal|staff)\b/.test(text)) {
+    sections.push({
+      label: 'Search faculty and staff',
+      path: '/assistant',
+      focusFacultySearch: true,
+      fallbackText: 'You can search for faculty and staff using the search section below.',
+      icon: Users,
+    })
+  }
+  if (/\b(lead me to|take me to|guide me to|bring me to|where is|where are|where does|where do|directions?|route|navigate|navigation|way to|how to reach|find the|location of|located|office|room|floor|building)\b/.test(text)) {
+    sections.push({
+      label: 'Open campus navigation',
+      path: '/navigation',
+      fallbackText: 'You can browse supported campus places in Campus Navigation. Select Open campus navigation below.',
+      icon: MapPinned,
+    })
+  }
+
+  return sections
+}
+
+function isNotFoundAnswer(answer) {
+  const normalized = (answer || '').toLowerCase().replace(/[’‘]/g, "'")
+  return normalized.includes("couldn't find that information") ||
+    normalized.includes("don't have enough information to answer that confidently") ||
+    normalized.includes('കണ്ടെത്താൻ കഴിഞ്ഞില്ല')
+}
+
+function getHelpfulFallback(question, sections) {
+  const isMalayalam = /[ഀ-ൿ]/.test(question)
+  if (!isMalayalam) {
+    return sections.length === 1
+      ? sections[0].fallbackText
+      : 'You can explore these campus topics in the sections below.'
+  }
+
+  if (sections.length !== 1) return 'താഴെയുള്ള വിഭാഗങ്ങളിൽ ഈ ക്യാമ്പസ് വിവരങ്ങൾ പരിശോധിക്കാം.'
+  const malayalamFallbacks = {
+    '/placements': 'ബാച്ച് തിരിച്ചുള്ള പ്ലേസ്‌മെന്റ് വിവരങ്ങൾ പ്ലേസ്‌മെന്റ് പേജിൽ കാണാം. വിശദാംശങ്ങൾക്കായി താഴെയുള്ള ബട്ടൺ തിരഞ്ഞെടുക്കൂ.',
+    '/admissions': 'പ്രവേശന യോഗ്യതയും അപേക്ഷാ വിവരങ്ങളും അഡ്മിഷൻസ് പേജിൽ കാണാം. വിശദാംശങ്ങൾക്കായി താഴെയുള്ള ബട്ടൺ തിരഞ്ഞെടുക്കൂ.',
+    '/departments': 'കോളേജിലെ വകുപ്പുകളും കോഴ്സുകളും ഡിപ്പാർട്ട്മെന്റ്സ് പേജിൽ കാണാം. വിശദാംശങ്ങൾക്കായി താഴെയുള്ള ബട്ടൺ തിരഞ്ഞെടുക്കൂ.',
+    '/assistant': 'അധ്യാപകരെയും ജീവനക്കാരെയും തിരയാൻ താഴെയുള്ള ബട്ടൺ തിരഞ്ഞെടുക്കൂ.',
+    '/navigation': 'ക്യാമ്പസ് നാവിഗേഷനിൽ പിന്തുണയ്ക്കുന്ന സ്ഥലങ്ങൾ കാണാൻ താഴെയുള്ള ബട്ടൺ തിരഞ്ഞെടുക്കൂ.',
+  }
+  return malayalamFallbacks[sections[0].path]
+}
+
 export default function Assistant() {
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
@@ -94,11 +172,13 @@ export default function Assistant() {
   // answer instead of landing on an empty chat -- navigate('/assistant',
   // { state: { presetQuery: '...' } }) for a one-tap question, or
   // { state: { focusFacultySearch: true } } to land with the faculty
-  // search box already open. location.state is read once on mount only
-  // (see the two effects below); it's not meant to react to later
-  // in-page navigation.
+  // search box already open.
   const location = useLocation()
-  const [focusFacultySearch] = useState(() => Boolean(location.state?.focusFacultySearch))
+  const [focusFacultySearch, setFocusFacultySearch] = useState(() => Boolean(location.state?.focusFacultySearch))
+
+  useEffect(() => {
+    if (location.state?.focusFacultySearch) setFocusFacultySearch(true)
+  }, [location.key, location.state])
 
   // Fetched once per page load, not per keystroke in FacultySearch --
   // it's a stable list until the site is re-crawled and the backend
@@ -147,14 +227,26 @@ export default function Assistant() {
     const response = await askNavika(trimmed)
     setLoading(false)
 
+    const relatedSections = getRelatedSections(trimmed)
+    const answerText = isNotFoundAnswer(response.text) && relatedSections.length > 0
+      ? getHelpfulFallback(trimmed, relatedSections)
+      : response.text
+
     const responseId = nextMessageId.current++
-    setMessages((current) => [...current, { id: responseId, speaker: 'NAVIKA', text: response.text, places: response.places || [], timestamp: createTimestamp() }])
+    setMessages((current) => [...current, {
+      id: responseId,
+      speaker: 'NAVIKA',
+      text: answerText,
+      places: response.places || [],
+      relatedSections,
+      timestamp: createTimestamp(),
+    }])
 
     if (response.kind === 'route') {
       setVoiceStatus('Route guidance ready for navigation.')
     }
 
-    speakMessage(responseId, response.text)
+    speakMessage(responseId, answerText)
   }
 
   // Fires once on page load when a kiosk home-screen button sent a
@@ -357,6 +449,10 @@ export default function Assistant() {
                 text={message.text}
                 places={message.places}
                 onNavigateToPlace={(placeId) => navigate(`/navigation?to=${encodeURIComponent(placeId)}`)}
+                relatedSections={message.relatedSections}
+                onNavigateToSection={(section) => navigate(section.path, {
+                  state: section.focusFacultySearch ? { focusFacultySearch: true } : undefined,
+                })}
                 timestamp={message.timestamp}
                 isSpeaking={speakingMessageId === message.id}
                 onToggleSpeak={message.speaker === 'NAVIKA' ? () => speakMessage(message.id, message.text) : undefined}

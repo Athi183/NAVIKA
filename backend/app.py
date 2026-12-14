@@ -87,6 +87,28 @@ def answer_from_rag(structured_query, exchanges, places):
         return "Sorry, I can't reach the campus knowledge base right now. Please try again in a moment."
 
 
+def answer_for_found_places(answer, message, places):
+    """Replace a contradictory RAG fallback when navigation found a place."""
+    if not places:
+        return answer
+
+    normalized = (answer or "").lower().replace("’", "'")
+    not_found_markers = (
+        "couldn't find that information",
+        "don't have enough information to answer that confidently",
+        "കണ്ടെത്താൻ കഴിഞ്ഞില്ല",
+    )
+    if not any(marker in normalized for marker in not_found_markers):
+        return answer
+
+    if any("\u0d00" <= character <= "\u0d7f" for character in message):
+        return "ക്യാമ്പസ് മാപ്പിൽ ഈ സ്ഥലം കണ്ടെത്തി. വഴി കാണാൻ താഴെയുള്ള “വഴി കാണിക്കുക” ബട്ടൺ തിരഞ്ഞെടുക്കൂ."
+
+    names = [place.get("name") for place in places if place.get("name")]
+    destination = " and ".join(names) if names else "this location"
+    return f'I found {destination} in the campus map. Use “Show me the way” below to view the route.'
+
+
 @app.route("/api/health", methods=["GET"])
 def health():
     """Liveness check: confirms only that the Flask process is responding."""
@@ -129,6 +151,7 @@ def chat():
 
     places = find_places(structured_query["clean_text"])
     answer = answer_from_rag(structured_query, session["exchanges"], places)
+    answer = answer_for_found_places(answer, message, places)
     session["exchanges"] = (session["exchanges"] + [{"question": message, "answer": answer}])[-MAX_HISTORY:]
 
     return jsonify({

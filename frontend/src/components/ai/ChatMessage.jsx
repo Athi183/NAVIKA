@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MapPinned, Square, User, Volume2 } from 'lucide-react'
+import { ArrowRight, MapPinned, Square, User, Volume2 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import InlineRoutePreview from './InlineRoutePreview'
@@ -52,7 +52,7 @@ const MARKDOWN_COMPONENTS = {
   ),
 }
 
-export default function ChatMessage({ speaker, text, timestamp, isLoading = false, isSpeaking = false, onToggleSpeak, places = [], onNavigateToPlace }) {
+export default function ChatMessage({ speaker, text, timestamp, isLoading = false, isSpeaking = false, onToggleSpeak, places = [], onNavigateToPlace, relatedSections = [], onNavigateToSection }) {
   const isUser = speaker === 'USER'
   const [expandedPlaceId, setExpandedPlaceId] = useState(null)
 
@@ -103,6 +103,25 @@ export default function ChatMessage({ speaker, text, timestamp, isLoading = fals
                 {expandedPlaceId === place.place_id && <InlineRoutePreview placeId={place.place_id} onOpenFullRoute={onNavigateToPlace} />}
               </div>
             ))}
+          </div>
+        )}
+        {!isUser && relatedSections.length > 0 && !isLoading && (
+          <div className="mt-3 flex flex-wrap gap-2" aria-label="Related campus sections">
+            {relatedSections.map((section) => {
+              const Icon = section.icon
+              return (
+                <button
+                  key={section.path}
+                  type="button"
+                  onClick={() => onNavigateToSection?.(section)}
+                  className="inline-flex items-center gap-2 rounded-xl border-[2px] border-ink-900 bg-accent-300 px-3 py-2 text-sm font-extrabold text-ink-900 shadow-[2px_2px_0_0_#160f0f] transition hover:-translate-y-0.5 hover:bg-accent-400"
+                >
+                  <Icon className="h-4 w-4" />
+                  {section.label}
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              )
+            })}
           </div>
         )}
       </div>
