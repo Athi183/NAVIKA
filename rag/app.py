@@ -787,9 +787,11 @@ year is the same — do not treat this as ambiguous or ask the user to
 clarify, since this is the standard way batches are referred to in
 everyday conversation, not a guess.
 
-If the answer cannot be found in the context, say so — in the same
-language as the Current Question — instead of guessing. In English that's:
-"I couldn't find that information in the available campus data."
+If the answer cannot be found in the context, do not guess. Reply in the
+same language as the Current Question with this helpful fallback:
+"I don't have enough information to answer that confidently right now.
+Try rephrasing your question, or explore a related section below if one
+is available."
 
 Do not invent facts or unsupported details.
 
@@ -807,8 +809,8 @@ Answer:
 
 # gpt-oss-120b (a reasoning model) has been observed to flip-flop on the
 # exact same (question, context) pair despite temperature=0: "who is the
-# principal" answered correctly once, then "I couldn't find that
-# information" on a later identical attempt, with no error either time --
+# principal" answered correctly once, then used the not-found fallback on
+# a later identical attempt, with no error either time --
 # its hidden reasoning occasionally reaches a wrong conclusion that the
 # context is insufficient even when it isn't. A retry on exactly that
 # signal is a cheap, targeted fix for this specific failure mode (as
@@ -818,6 +820,7 @@ Answer:
 # questions ever resolve to (see detect_language).
 _NOT_FOUND_MARKERS = (
     "couldn't find that information",
+    "don't have enough information to answer that confidently",
     "കണ്ടെത്താൻ കഴിഞ്ഞില്ല",
 )
 

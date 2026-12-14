@@ -153,12 +153,32 @@ _DEPARTMENT_SYNONYMS = {
     "cy": ("cyber security", "cybersecurity", "cyber"),
 }
 
+# The official laboratory list calls it "Caesar Lab", while the extracted
+# Ramanujan Block floor-plan text reads "CEASER LAB". Bridge the spelling
+# in structured retrieval so the DXF label and its review caveat are brought
+# into the RAG context. This intentionally does not make it a routeable place:
+# the source label is an unreviewed anchor, not a verified room entrance.
+_PLACE_SYNONYMS = {
+    "caesar lab": ("ceaser lab",),
+    "ceaser lab": ("caesar lab",),
+}
+
 
 def _expand_department_synonyms(question_lower: str) -> set[str]:
     return {
         abbreviation
         for abbreviation, phrases in _DEPARTMENT_SYNONYMS.items()
         if any(phrase in question_lower for phrase in phrases)
+    }
+
+
+def _expand_place_synonyms(question_lower: str) -> set[str]:
+    return {
+        token
+        for phrase, synonyms in _PLACE_SYNONYMS.items()
+        if phrase in question_lower
+        for synonym in synonyms
+        for token in _significant_tokens(synonym)
     }
 
 
@@ -177,7 +197,11 @@ def spatial_context_for_question(question: str) -> str:
     contexts = []
     places = read_rows("places.csv")
     campus_places = read_campus_rows("places.csv")
-    question_tokens = _significant_tokens(lower) | _expand_department_synonyms(lower)
+    question_tokens = (
+        _significant_tokens(lower)
+        | _expand_department_synonyms(lower)
+        | _expand_place_synonyms(lower)
+    )
     campus_scored = []
     for row in campus_places:
         name = " ".join(row.get("display_name", "").casefold().split())
