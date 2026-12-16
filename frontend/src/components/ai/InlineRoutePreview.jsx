@@ -2,14 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, ArrowRight, Map, Navigation } from 'lucide-react'
 import MGeorgeBuilding3D from '../navigation/MGeorgeBuilding3D'
 import InstructionLanguageToggle from '../navigation/InstructionLanguageToggle'
-import { floorName, formatDuration, loadBuilding, routeFromKiosk, routeScene, routeSummary, SITE, stepStretch } from '../../services/mgeorgeRoute'
+import { floorName, formatDuration, loadBuilding, routeFromKiosk, routeScene, routeSummary, SITE } from '../../services/mgeorgeRoute'
 import { routeInstructionMalayalam } from '../../services/routeInstructions'
 
 export default function InlineRoutePreview({ placeId, onOpenFullRoute }) {
   const [model, setModel] = useState(null)
   const [error, setError] = useState('')
   const [currentStep, setCurrentStep] = useState(0)
-  const [mapMode, setMapMode] = useState('step')
+  const [mapMode, setMapMode] = useState('front')
   const [instructionLanguage, setInstructionLanguage] = useState('en')
 
   useEffect(() => {
@@ -40,11 +40,9 @@ export default function InlineRoutePreview({ placeId, onOpenFullRoute }) {
     return scene.floors.filter((floor) => floor !== SITE).sort((a, b) => elevation(b) - elevation(a))
   }, [model, scene])
   const activeStep = route?.steps[currentStep] ?? null
-  const activeStretch = useMemo(() => route && activeStep ? stepStretch(route, currentStep) : null, [route, activeStep, currentStep])
-
   useEffect(() => {
     setCurrentStep(0)
-    setMapMode('step')
+    setMapMode('front')
   }, [route])
 
   if (error) return <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">The location matched, but the route map could not be loaded. Open Navigation to try the full map.</p>
@@ -68,12 +66,12 @@ export default function InlineRoutePreview({ placeId, onOpenFullRoute }) {
         <p className="mt-1 text-sm font-semibold leading-5 text-slate-900">{instructionLanguage === 'ml' ? routeInstructionMalayalam(activeStep.text) : activeStep.text}</p>
         <div className="mt-3 flex gap-2">
           <button type="button" disabled={currentStep === 0}
-            onClick={() => { setCurrentStep((step) => Math.max(0, step - 1)); setMapMode('step') }}
+            onClick={() => setCurrentStep((step) => Math.max(0, step - 1))}
             className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-45">
             <ArrowLeft className="h-4 w-4" />Previous
           </button>
           <button type="button" disabled={currentStep === route.steps.length - 1}
-            onClick={() => { setCurrentStep((step) => Math.min(route.steps.length - 1, step + 1)); setMapMode('step') }}
+            onClick={() => setCurrentStep((step) => Math.min(route.steps.length - 1, step + 1))}
             className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-ink-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-45">
             Next step<ArrowRight className="h-4 w-4" />
           </button>
@@ -89,7 +87,6 @@ export default function InlineRoutePreview({ placeId, onOpenFullRoute }) {
           destination={destination}
           showSite={scene.outside}
           focus={scene.focus}
-          follow={mapMode === 'step' ? activeStretch : null}
           floorGap={14}
           frontView={mapMode === 'front'}
         />
@@ -108,9 +105,9 @@ export default function InlineRoutePreview({ placeId, onOpenFullRoute }) {
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-        <span className="text-xs text-slate-500">{mapMode === 'step' ? 'Map follows the current step' : mapMode === 'front' ? 'Front elevation of the floor stack' : 'Full route overview'}</span>
+        <span className="text-xs text-slate-500">{mapMode === 'front' ? 'Front elevation of the floor stack' : 'Full route overview'}</span>
         <div className="flex flex-wrap gap-1" role="group" aria-label="Route map view">
-          {[['step', 'Follow step'], ['front', 'Front view'], ['overview', 'Full route']].map(([mode, label]) =>
+          {[['front', 'Front view'], ['overview', 'Full route']].map(([mode, label]) =>
             <button key={mode} type="button" aria-pressed={mapMode === mode} onClick={() => setMapMode(mode)}
               className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold ${mapMode === mode ? 'border-ink-900 bg-ink-900 text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`}>
               {mode === 'overview' && <Map className="h-3.5 w-3.5" />}{label}

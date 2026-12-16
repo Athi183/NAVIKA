@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Accessibility, ArrowDown, ArrowLeft, ArrowUp, BookOpen, Building2, Car, ClipboardList, Clock, Coffee, DoorOpen, Footprints,
+  Accessibility, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Building2, Car, ClipboardList, Clock, Coffee, DoorOpen, Footprints,
   Clock3, GraduationCap, Landmark, Layers, List, LocateFixed, MapPin, Minus, Moon, Navigation, Play, Plus, Pointer, QrCode, Search, Siren, Smile, Square,
   Sun, Toilet, TriangleAlert, UserRound, X,
 } from 'lucide-react'
@@ -430,6 +430,8 @@ function RouteView({ model, destination: chosen = null, evacuate = false, emerge
   const [stepFree, setStepFree] = useState(false)
   const [objective, setObjective] = useState('shortest')
   const [instructionLanguage, setInstructionLanguage] = useState('en')
+  const [currentStep, setCurrentStep] = useState(0)
+  const [mapMode, setMapMode] = useState('front')
   // When the QR dialog was opened; the phone link's time limit starts then.
   const [qrOpenedAt, setQrOpenedAt] = useState(null)
   // A new object per press of "Walk me through it"; null when not flying.
@@ -443,6 +445,20 @@ function RouteView({ model, destination: chosen = null, evacuate = false, emerge
     return { route, destination: chosen, avoided: route ? closuresAvoided(model, kioskStart(model), chosen, { stepFree, objective }) : [] }
   }, [model, chosen, stepFree, objective, evacuate])
   const { route, destination, avoided } = plan
+  const scene = useMemo(() => route && destination ? routeScene(model, route, destination) : null, [model, route, destination])
+  const activeStep = route?.steps[currentStep] ?? null
+  const floorStack = useMemo(() => {
+    if (!scene) return []
+    const elevation = (floor) => model.byFloor.get(floor)?.stack_level
+      ?? model.displayFloors?.find((item) => item.floor_number === floor)?.stack_level
+      ?? (typeof floor === 'number' ? floor : Number(String(floor).replace(/^R/, '')))
+    return scene.floors.filter((floor) => floor !== SITE).sort((a, b) => elevation(b) - elevation(a))
+  }, [model, scene])
+  useEffect(() => {
+    setCurrentStep(0)
+    setMapMode('front')
+    setFlythrough(null)
+  }, [route])
   const back = <button type="button" onClick={onBack} className="flex items-center gap-2 rounded-xl border-[3px] border-ink-900 bg-white px-5 py-3 text-lg font-bold"><ArrowLeft className="h-5 w-5" />Choose another place</button>
   if (evacuate && !route) return <div className="space-y-4 rounded-2xl border-[3px] border-ink-900 bg-red-50 p-6">
     <p className="text-2xl font-black text-red-800">Leave by the main entrance, down the stairs.</p>
@@ -469,7 +485,6 @@ function RouteView({ model, destination: chosen = null, evacuate = false, emerge
     </div>
   }
 
-  const scene = routeScene(model, route, destination)
   const flying = flythrough !== null
 
   // Sized to the screen so the kiosk never needs scrolling: only the step list scrolls.
@@ -512,6 +527,22 @@ function RouteView({ model, destination: chosen = null, evacuate = false, emerge
           {evacuate ? `${routeSummary(route, destination)} Use the stairs; do not use the lifts.` : routeSummary(route, destination)}
         </p>
         <AvoidedNotice avoided={avoided} />
+        {activeStep && <div className="rounded-xl border-2 border-red-200 bg-red-50 p-3" aria-live="polite">
+          <div className="text-sm font-bold uppercase tracking-wide text-slate-600">Step {currentStep + 1} of {route.steps.length} · {floorName(activeStep.floor)}</div>
+          <p className="mt-1 text-lg font-semibold leading-7 text-slate-900">{instructionLanguage === 'ml' ? routeInstructionMalayalam(activeStep.text) : activeStep.text}</p>
+          <div className="mt-3 flex gap-2">
+            <button type="button" disabled={currentStep === 0}
+              onClick={() => { setCurrentStep((step) => Math.max(0, step - 1)); setFlythrough(null) }}
+              className="flex flex-1 items-center justify-center gap-2 rounded-lg border-2 border-ink-900 bg-white px-3 py-2 text-sm font-bold disabled:opacity-40">
+              <ArrowLeft className="h-4 w-4" />Previous
+            </button>
+            <button type="button" disabled={currentStep === route.steps.length - 1}
+              onClick={() => { setCurrentStep((step) => Math.min(route.steps.length - 1, step + 1)); setFlythrough(null) }}
+              className="flex flex-1 items-center justify-center gap-2 rounded-lg border-2 border-ink-900 bg-ink-900 px-3 py-2 text-sm font-bold text-white disabled:opacity-40">
+              Next step<ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>}
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-sm font-bold text-slate-700">Step-by-step directions</h3>
           <InstructionLanguageToggle language={instructionLanguage} onChange={setInstructionLanguage} />
@@ -522,7 +553,7 @@ function RouteView({ model, destination: chosen = null, evacuate = false, emerge
             const last = index === route.steps.length - 1
             return <li key={index}>
               {newFloor && route.legs.length > 1 && <p className="mb-2 mt-1 text-sm font-bold uppercase tracking-widest text-slate-500">{floorName(step.floor)}</p>}
-              <div className="flex gap-3 text-lg leading-7">
+              <div className={`flex gap-3 rounded-lg px-2 py-1 text-lg leading-7 ${index === currentStep ? 'bg-red-50 ring-1 ring-red-200' : ''}`}>
                 <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-base font-bold text-white ${last ? (evacuate ? 'bg-green-600' : 'bg-brand-500') : step.transition ? 'bg-violet-600' : 'bg-ink-900'}`}>
                   {step.transition?.kind === 'entrance' || step.transition?.kind === 'bridge' ? <DoorOpen className="h-5 w-5" /> : step.transition ? (goesUp(step.transition) ? <ArrowUp className="h-5 w-5" /> : <ArrowDown className="h-5 w-5" />) : index + 1}
                 </span>
@@ -537,10 +568,32 @@ function RouteView({ model, destination: chosen = null, evacuate = false, emerge
         </button>
       </section>
       <section className="relative min-h-[360px] overflow-hidden rounded-2xl border-[3px] border-ink-900 shadow-[5px_5px_0_0_#160f0f]">
-        <MGeorgeBuilding3D model={model} floors={scene.floors} labelFloors={destination.floor === SITE ? [] : [destination.floor]} route={route} destination={destination}
-          showSite={scene.outside} focus={scene.focus} flythrough={flythrough} onFlythroughEnd={() => setFlythrough(null)} />
+        <MGeorgeBuilding3D key={mapMode} model={model} floors={scene.floors} labelFloors={destination.floor === SITE ? [] : [destination.floor]} route={route} destination={destination}
+          showSite={scene.outside} focus={scene.focus}
+          frontView={mapMode === 'front'} floorGap={14} flythrough={flythrough} onFlythroughEnd={() => setFlythrough(null)} />
+        <div className="absolute right-3 top-3 z-10 max-h-[calc(100%-6rem)] overflow-y-auto rounded-lg border border-slate-300 bg-white/95 p-2 shadow-md" aria-label="Stacked floors on this route">
+          <p className="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">Floor stack</p>
+          <ol className="space-y-1">
+            {floorStack.map((floor) => <li key={floor} aria-current={activeStep?.floor === floor ? 'step' : undefined}
+              className={`whitespace-nowrap rounded px-2 py-1 text-xs font-semibold ${activeStep?.floor === floor ? 'bg-brand-500 text-white' : route.floors.includes(floor) ? 'bg-blue-50 text-blue-900' : 'text-slate-500'}`}>
+              {floorName(floor)}{activeStep?.floor === floor ? ' · current step' : ''}
+            </li>)}
+            {scene.outside && <li aria-current={activeStep?.floor === SITE ? 'step' : undefined}
+              className={`whitespace-nowrap rounded px-2 py-1 text-xs font-semibold ${activeStep?.floor === SITE ? 'bg-brand-500 text-white' : 'bg-blue-50 text-blue-900'}`}>
+              Outside{activeStep?.floor === SITE ? ' · current step' : ''}
+            </li>}
+          </ol>
+        </div>
+        <div className="absolute bottom-3 right-3 z-10 flex flex-wrap gap-1 rounded-lg border border-slate-300 bg-white/95 p-1 shadow-md" role="group" aria-label="Route map view">
+          {[['front', 'Front view'], ['overview', 'Full route']].map(([mode, label]) =>
+            <button key={mode} type="button" aria-pressed={mapMode === mode} onClick={() => { setMapMode(mode); setFlythrough(null) }}
+              className={`rounded-md px-2 py-1.5 text-xs font-bold ${mapMode === mode ? 'bg-ink-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>{label}</button>)}
+        </div>
         {/* Fly along the route at eye level, to remember the turns before leaving the kiosk. */}
-        <button type="button" onClick={() => setFlythrough(flying ? null : { id: Date.now() })} aria-pressed={flying}
+        <button type="button" onClick={() => {
+          if (flying) setFlythrough(null)
+          else { setMapMode('overview'); setFlythrough({ id: Date.now() }) }
+        }} aria-pressed={flying}
           className="absolute bottom-3 left-3 flex h-14 items-center gap-2 rounded-xl border-[3px] border-ink-900 bg-white px-5 text-lg font-bold text-ink-900 shadow-[3px_3px_0_0_#160f0f]">
           {flying ? <><Square className="h-5 w-5" />Stop</> : <><Play className="h-5 w-5" />Walk me through it</>}
         </button>
