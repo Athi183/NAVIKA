@@ -5,6 +5,7 @@ import {
   Sun, Toilet, TriangleAlert, UserRound, X,
 } from 'lucide-react'
 import MGeorgeBuilding3D from './MGeorgeBuilding3D'
+import InstructionLanguageToggle from './InstructionLanguageToggle'
 import { QRCodeSVG } from 'qrcode.react'
 import {
   CATEGORY_LABELS, PHONE_LINK_MINUTES, SITE, applyClosures, closuresAvoided, floorName, formatDuration, goesUp, kioskStart, levelOf, loadBuilding,
@@ -13,6 +14,7 @@ import {
 import useClosures from '../../hooks/useClosures'
 import { getFacultyDirectory } from '../../services/chatApi'
 import { searchTeachers, teacherOffice } from '../../services/teacherPlaces'
+import { routeInstructionMalayalam } from '../../services/routeInstructions'
 
 const IDLE_RESET_MS = 90_000
 // Individual stairs, lifts and exits are listed under their own categories
@@ -427,6 +429,7 @@ function AvoidedNotice({ avoided }) {
 function RouteView({ model, destination: chosen = null, evacuate = false, emergency = null, onBack, onThanks }) {
   const [stepFree, setStepFree] = useState(false)
   const [objective, setObjective] = useState('shortest')
+  const [instructionLanguage, setInstructionLanguage] = useState('en')
   // When the QR dialog was opened; the phone link's time limit starts then.
   const [qrOpenedAt, setQrOpenedAt] = useState(null)
   // A new object per press of "Walk me through it"; null when not flying.
@@ -509,6 +512,10 @@ function RouteView({ model, destination: chosen = null, evacuate = false, emerge
           {evacuate ? `${routeSummary(route, destination)} Use the stairs; do not use the lifts.` : routeSummary(route, destination)}
         </p>
         <AvoidedNotice avoided={avoided} />
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-sm font-bold text-slate-700">Step-by-step directions</h3>
+          <InstructionLanguageToggle language={instructionLanguage} onChange={setInstructionLanguage} />
+        </div>
         <ol className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1" aria-label="Step-by-step directions">
           {route.steps.map((step, index) => {
             const newFloor = index === 0 || step.floor !== route.steps[index - 1].floor
@@ -519,7 +526,7 @@ function RouteView({ model, destination: chosen = null, evacuate = false, emerge
                 <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-base font-bold text-white ${last ? (evacuate ? 'bg-green-600' : 'bg-brand-500') : step.transition ? 'bg-violet-600' : 'bg-ink-900'}`}>
                   {step.transition?.kind === 'entrance' || step.transition?.kind === 'bridge' ? <DoorOpen className="h-5 w-5" /> : step.transition ? (goesUp(step.transition) ? <ArrowUp className="h-5 w-5" /> : <ArrowDown className="h-5 w-5" />) : index + 1}
                 </span>
-                <span className={step.transition ? 'font-semibold text-violet-800' : ''}>{step.text}</span>
+                <span className={step.transition ? 'font-semibold text-violet-800' : ''}>{instructionLanguage === 'ml' ? routeInstructionMalayalam(step.text) : step.text}</span>
               </div>
             </li>
           })}

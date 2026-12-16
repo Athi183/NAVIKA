@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, ArrowRight, Map, Navigation } from 'lucide-react'
 import MGeorgeBuilding3D from '../navigation/MGeorgeBuilding3D'
+import InstructionLanguageToggle from '../navigation/InstructionLanguageToggle'
 import { floorName, formatDuration, loadBuilding, routeFromKiosk, routeScene, routeSummary, SITE, stepStretch } from '../../services/mgeorgeRoute'
+import { routeInstructionMalayalam } from '../../services/routeInstructions'
 
 export default function InlineRoutePreview({ placeId, onOpenFullRoute }) {
   const [model, setModel] = useState(null)
   const [error, setError] = useState('')
   const [currentStep, setCurrentStep] = useState(0)
   const [mapMode, setMapMode] = useState('step')
+  const [instructionLanguage, setInstructionLanguage] = useState('en')
 
   useEffect(() => {
     let active = true
@@ -51,11 +54,11 @@ export default function InlineRoutePreview({ placeId, onOpenFullRoute }) {
         <p className="mt-1 text-sm leading-5 text-slate-700">{routeSummary(route, destination)}</p>
       </div>
       {activeStep && <div className="border-y border-slate-200 bg-red-50 px-3 py-3" aria-live="polite">
-        <div className="flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-wide text-slate-600">
-          <span className="flex items-center gap-1"><Navigation className="h-4 w-4 text-brand-600" />Step {currentStep + 1} of {route.steps.length}</span>
-          <span>{floorName(activeStep.floor)}</span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-1 text-xs font-bold uppercase tracking-wide text-slate-600"><Navigation className="h-4 w-4 text-brand-600" />Step {currentStep + 1} of {route.steps.length} · {floorName(activeStep.floor)}</span>
+          <InstructionLanguageToggle language={instructionLanguage} onChange={setInstructionLanguage} />
         </div>
-        <p className="mt-1 text-sm font-semibold leading-5 text-slate-900">{activeStep.text}</p>
+        <p className="mt-1 text-sm font-semibold leading-5 text-slate-900">{instructionLanguage === 'ml' ? routeInstructionMalayalam(activeStep.text) : activeStep.text}</p>
         <div className="mt-3 flex gap-2">
           <button type="button" disabled={currentStep === 0}
             onClick={() => { setCurrentStep((step) => Math.max(0, step - 1)); setMapMode('step') }}
@@ -89,9 +92,9 @@ export default function InlineRoutePreview({ placeId, onOpenFullRoute }) {
         </button>
       </div>
       <details className="border-b border-slate-200 px-3 py-2">
-        <summary className="cursor-pointer text-sm font-semibold text-slate-700">Step-by-step directions</summary>
+        <summary className="cursor-pointer text-sm font-semibold text-slate-700">Show all directions</summary>
         <ol className="mt-2 max-h-36 list-decimal space-y-1 overflow-y-auto pl-5 text-sm text-slate-700">
-          {route.steps.map((step, index) => <li key={`${index}-${step.floor}`}>{step.text}</li>)}
+          {route.steps.map((step, index) => <li key={`${index}-${step.floor}`}>{instructionLanguage === 'ml' ? routeInstructionMalayalam(step.text) : step.text}</li>)}
         </ol>
       </details>
       <button type="button" onClick={() => onOpenFullRoute?.(destination.id)} className="w-full px-3 py-2 text-left text-sm font-semibold text-brand-600 hover:bg-brand-50">

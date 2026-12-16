@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CircleCheck, Clock, DoorOpen, Download, Flag, Footprints, LocateFixed, LocateOff, MapPin, Navigation, Route, Siren, TimerOff, TriangleAlert } from 'lucide-react'
 import MGeorgeBuilding3D from '../components/navigation/MGeorgeBuilding3D'
+import InstructionLanguageToggle from '../components/navigation/InstructionLanguageToggle'
 import { useIndoorTracking } from '../hooks/useIndoorTracking'
 import useClosures from '../hooks/useClosures'
 import {
   SITE, applyClosures, closuresAvoided, floorName, formatDuration, goesUp, kioskStart, latLonToMap, loadBuilding, locateOnRoute, readPhoneLink, routeBounds,
   routeFrom, routeScene, routeSummary, routeToNearestExit, siteStart, startAt, stepStretch, storeyName,
 } from '../services/mgeorgeRoute'
+import { routeInstructionMalayalam } from '../services/routeInstructions'
 
 // Phone view of one route handed off from the kiosk by QR code. There is no
 // place picker and no other source: only the scanned route, until it expires
@@ -165,6 +167,7 @@ export default function PhoneRoute() {
   const research = useMemo(() => new URLSearchParams(window.location.search).get('research') === '1', [])
   const now = useNow()
   const [baseModel, setModel] = useState(null)
+  const [instructionLanguage, setInstructionLanguage] = useState('en')
   const [error, setError] = useState('')
   // Closures set by staff. While walking, the route keeps the ones it started
   // with; a change is offered as "Update my route" rather than swapping the steps underfoot.
@@ -302,6 +305,9 @@ export default function PhoneRoute() {
     </section>
 
     <main className="flex flex-1 flex-col gap-4 px-4 py-4">
+      <div className="flex justify-end">
+        <InstructionLanguageToggle language={instructionLanguage} onChange={setInstructionLanguage} />
+      </div>
       {!walking
         ? <>
           <p className={`rounded-xl border-[3px] border-ink-900 p-4 text-lg font-semibold leading-7 ${evacuating ? 'bg-green-50 text-green-950' : 'bg-blue-50 text-blue-950'}`}>{routeSummary(route, destination)}</p>
@@ -311,7 +317,7 @@ export default function PhoneRoute() {
           <ol className="space-y-2 text-base leading-6">
             {route.steps.map((item, index) => <li key={index} className="flex gap-3">
               <span className="w-6 shrink-0 text-right font-bold text-slate-400">{index + 1}</span>
-              <span className={item.transition ? 'font-semibold text-violet-800' : ''}>{item.text}</span>
+              <span className={item.transition ? 'font-semibold text-violet-800' : ''}>{instructionLanguage === 'ml' ? routeInstructionMalayalam(item.text) : item.text}</span>
             </li>)}
           </ol>
           <button type="button" onClick={async () => { await tracking.requestAccess(); setFrozen(latest.closures); setStepIndex(0) }} className="mt-auto flex items-center justify-center gap-2 rounded-xl border-[3px] border-ink-900 bg-brand-500 px-5 py-4 text-xl font-bold text-white shadow-[4px_4px_0_0_#160f0f] transition-all active:translate-x-0.5 active:translate-y-0.5 active:shadow-none">
@@ -324,7 +330,7 @@ export default function PhoneRoute() {
             <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white ${lastStep ? 'bg-brand-500' : step.transition ? 'bg-violet-600' : 'bg-ink-900'}`}>
               <StepIcon step={step} last={lastStep} />
             </span>
-            <p className="text-xl font-semibold leading-8">{step.text}</p>
+            <p className="text-xl font-semibold leading-8">{instructionLanguage === 'ml' ? routeInstructionMalayalam(step.text) : step.text}</p>
           </div>
           {step.floor === SITE ? outdoors && <LocationStatus fix={fix} /> : !step.transition && <MotionStatus status={tracking.status} stats={tracking.stats} />}
           {research && <ResearchPanel tracking={tracking} />}
