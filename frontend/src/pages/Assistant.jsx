@@ -54,6 +54,7 @@ function createTimestamp() {
 // instead turns a silent wrong-language answer into a clear, actionable
 // "that didn't come through right" moment.
 const MALAYALAM_SCRIPT_PATTERN = /[ഀ-ൿ]/
+const NAVIGATION_QUESTION_PATTERN = /\b(lead me to|take me to|guide me to|bring me to|where is|where are|where does|where do|directions?|route|navigate|navigation|way to|how to reach|find the|location of|located|office|room|floor|building)\b/
 
 // Match a student's question to the existing feature tiles. The answer
 // remains in chat; these links give the student a direct way to explore
@@ -95,7 +96,7 @@ function getRelatedSections(question) {
       icon: Users,
     })
   }
-  if (/\b(lead me to|take me to|guide me to|bring me to|where is|where are|where does|where do|directions?|route|navigate|navigation|way to|how to reach|find the|location of|located|office|room|floor|building)\b/.test(text)) {
+  if (NAVIGATION_QUESTION_PATTERN.test(text)) {
     sections.push({
       label: 'Open campus navigation',
       path: '/navigation',
@@ -227,7 +228,12 @@ export default function Assistant() {
     const response = await askNavika(trimmed)
     setLoading(false)
 
-    const relatedSections = getRelatedSections(trimmed)
+    const isNavigationQuestion = NAVIGATION_QUESTION_PATTERN.test(trimmed.toLowerCase())
+    const relatedSections = getRelatedSections(trimmed).filter((section) => {
+      if (!response.places?.length) return true
+      if (section.path === '/navigation') return false
+      return !(isNavigationQuestion && section.path === '/assistant')
+    })
     const answerText = isNotFoundAnswer(response.text) && relatedSections.length > 0
       ? getHelpfulFallback(trimmed, relatedSections)
       : response.text

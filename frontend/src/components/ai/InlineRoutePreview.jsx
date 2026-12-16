@@ -32,6 +32,13 @@ export default function InlineRoutePreview({ placeId, onOpenFullRoute }) {
   }, [model, placeId])
   const route = useMemo(() => model && destination ? routeFromKiosk(model, destination) : null, [model, destination])
   const scene = useMemo(() => model && route && destination ? routeScene(model, route, destination) : null, [model, route, destination])
+  const floorStack = useMemo(() => {
+    if (!model || !scene) return []
+    const elevation = (floor) => model.byFloor.get(floor)?.stack_level
+      ?? model.displayFloors?.find((item) => item.floor_number === floor)?.stack_level
+      ?? (typeof floor === 'number' ? floor : Number(String(floor).replace(/^R/, '')))
+    return scene.floors.filter((floor) => floor !== SITE).sort((a, b) => elevation(b) - elevation(a))
+  }, [model, scene])
   const activeStep = route?.steps[currentStep] ?? null
   const activeStretch = useMemo(() => route && activeStep ? stepStretch(route, currentStep) : null, [route, activeStep, currentStep])
 
@@ -72,8 +79,9 @@ export default function InlineRoutePreview({ placeId, onOpenFullRoute }) {
           </button>
         </div>
       </div>}
-      <div className="h-56 border-y border-slate-200 bg-[#202025]">
+      <div className="relative h-56 border-y border-slate-200 bg-[#202025]">
         <MGeorgeBuilding3D
+          key={mapMode}
           model={model}
           floors={scene.floors}
           labelFloors={destination.floor === SITE ? [] : [destination.floor]}
@@ -82,14 +90,32 @@ export default function InlineRoutePreview({ placeId, onOpenFullRoute }) {
           showSite={scene.outside}
           focus={scene.focus}
           follow={mapMode === 'step' ? activeStretch : null}
+          floorGap={14}
+          frontView={mapMode === 'front'}
         />
+        <div className="absolute right-2 top-2 z-10 max-h-[calc(100%-1rem)] overflow-y-auto rounded-lg border border-slate-300 bg-white/95 p-2 shadow-md" aria-label="Stacked floors on this route">
+          <p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">Floor stack</p>
+          <ol className="space-y-1">
+            {floorStack.map((floor) => <li key={floor} aria-current={activeStep?.floor === floor ? 'step' : undefined}
+              className={`whitespace-nowrap rounded px-2 py-1 text-xs font-semibold ${activeStep?.floor === floor ? 'bg-brand-500 text-white' : route.floors.includes(floor) ? 'bg-blue-50 text-blue-900' : 'text-slate-500'}`}>
+              {floorName(floor)}{activeStep?.floor === floor ? ' · current step' : ''}
+            </li>)}
+            {scene.outside && <li aria-current={activeStep?.floor === SITE ? 'step' : undefined}
+              className={`whitespace-nowrap rounded px-2 py-1 text-xs font-semibold ${activeStep?.floor === SITE ? 'bg-brand-500 text-white' : route.floors.includes(SITE) ? 'bg-blue-50 text-blue-900' : 'text-slate-500'}`}>
+              Outside{activeStep?.floor === SITE ? ' · current step' : ''}
+            </li>}
+          </ol>
+        </div>
       </div>
-      <div className="flex items-center justify-between gap-3 px-3 py-2">
-        <span className="text-xs text-slate-500">{mapMode === 'step' ? 'Map follows the current step' : 'Full route overview'}</span>
-        <button type="button" onClick={() => setMapMode((mode) => mode === 'step' ? 'overview' : 'step')}
-          className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-          <Map className="h-4 w-4" />{mapMode === 'step' ? 'Full route' : 'Follow step'}
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+        <span className="text-xs text-slate-500">{mapMode === 'step' ? 'Map follows the current step' : mapMode === 'front' ? 'Front elevation of the floor stack' : 'Full route overview'}</span>
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Route map view">
+          {[['step', 'Follow step'], ['front', 'Front view'], ['overview', 'Full route']].map(([mode, label]) =>
+            <button key={mode} type="button" aria-pressed={mapMode === mode} onClick={() => setMapMode(mode)}
+              className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold ${mapMode === mode ? 'border-ink-900 bg-ink-900 text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`}>
+              {mode === 'overview' && <Map className="h-3.5 w-3.5" />}{label}
+            </button>)}
+        </div>
       </div>
       <details className="border-b border-slate-200 px-3 py-2">
         <summary className="cursor-pointer text-sm font-semibold text-slate-700">Show all directions</summary>

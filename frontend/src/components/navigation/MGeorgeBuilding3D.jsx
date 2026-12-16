@@ -569,11 +569,13 @@ function FitToScreen({ centre, width, depth }) {
  * real height (pass no `floors`); `onPickBuilding(name)` reports a tap on one.
  * `live` ({ floor, xy, accuracy } in metres) draws the visitor's tracked position
  * on that floor or, with floor 'site', outside.
+ * `floorGap` sets the vertical spacing between the displayed floor slabs;
+ * `frontView` starts the camera in a near-front elevation view.
  * `flythrough` (a new object per press) flies the camera along the whole route,
  * calling `onFlythroughEnd` when back. `sunAt` ('HH:MM') lights the campus view for that time of day. An evacuation route (route.evacuate) is
  * drawn green; closures in the model (applyClosures) are drawn as red fences.
  */
-export default function MGeorgeBuilding3D({ model, floors, labelFloors = floors, route = null, destination = null, onPick = null, onPickPoint = null, focus = null, showSite = false, follow = null, zoom = null, massing = false, onPickBuilding = null, live = null, flythrough = null, onFlythroughEnd = null, sunAt = null }) {
+export default function MGeorgeBuilding3D({ model, floors, labelFloors = floors, route = null, destination = null, onPick = null, onPickPoint = null, focus = null, showSite = false, follow = null, zoom = null, massing = false, onPickBuilding = null, live = null, flythrough = null, onFlythroughEnd = null, sunAt = null, floorGap = FLOOR_GAP, frontView = false }) {
   // Floors of both buildings, stacked by height: Ramanujan stands lower, so its
   // Second Floor ('R2', stack_level 3) is level with M. George's Third Floor
   // and the bridge between them is flat.
@@ -583,7 +585,7 @@ export default function MGeorgeBuilding3D({ model, floors, labelFloors = floors,
     ?? levelOfFloor(floor)), [model, siteLevel])
   const shown = useMemo(() => [...floors].sort((a, b) => storey(a) - storey(b)), [floors, storey])
   const levels = useMemo(() => [...new Set(shown.map(storey))], [shown, storey])
-  const levelY = useCallback((floor) => Math.max(0, levels.indexOf(storey(floor))) * FLOOR_GAP, [levels, storey])
+  const levelY = useCallback((floor) => Math.max(0, levels.indexOf(storey(floor))) * floorGap, [levels, storey, floorGap])
   const usedShafts = useMemo(() => new Set((route?.transitions ?? []).map((item) => item.shaft).filter(Boolean)), [route])
   const { kiosk } = model
   const area = focus || (() => {
@@ -594,13 +596,13 @@ export default function MGeorgeBuilding3D({ model, floors, labelFloors = floors,
       minY: Math.min(...textures.map((t) => t.origin_xy[1])), maxY: Math.max(...textures.map((t) => t.origin_xy[1] + t.height_m)),
     }
   })()
-  const height = Math.max(0, levels.length - 1) * FLOOR_GAP
+  const height = Math.max(0, levels.length - 1) * floorGap
   const centre = [(area.minX + area.maxX) / 2, height / 2, -(area.minY + area.maxY) / 2]
   const span = Math.max(area.maxX - area.minX, (area.maxY - area.minY) * 1.6) + height * 0.8
   const wallHeight = route ? ROUTE_WALL_HEIGHT : WALL_HEIGHT
   // Height of the campus ground outside (0 = the main entrance) once the terrain is measured.
   const ground = useCallback((xy) => terrainHeight(model.terrain, xy), [model.terrain])
-  const lift = useCallback((floor, [x, y]) => [x, Math.max(0, levels.indexOf(storey(floor))) * FLOOR_GAP + 0.2 + (floor === 'site' ? ground([x, y]) : 0), -y], [levels, storey, ground])
+  const lift = useCallback((floor, [x, y]) => [x, Math.max(0, levels.indexOf(storey(floor))) * floorGap + 0.2 + (floor === 'site' ? ground([x, y]) : 0), -y], [levels, storey, floorGap, ground])
   const routePoints = useMemo(() => route && !follow
     ? route.legs.flatMap((leg) => leg.points.map((point) => lift(leg.floor, point)))
     : null, [route, follow, lift])
@@ -632,7 +634,9 @@ export default function MGeorgeBuilding3D({ model, floors, labelFloors = floors,
   // A plan much deeper than wide (Ramanujan Block runs north-south) is viewed from the east instead.
   const deep = !route && !showSite && area.maxY - area.minY > (area.maxX - area.minX) * 1.3
   const camera = route
-    ? [centre[0], centre[1] + span * 0.62, centre[2] + span * 0.72]
+    ? frontView
+      ? [centre[0], centre[1] + span * 0.16, centre[2] + span * 1.55]
+      : [centre[0], centre[1] + span * 0.62, centre[2] + span * 0.72]
     : massing
       ? [centre[0], centre[1] + span * 0.36, centre[2] + span * 0.48]
       : showSite
