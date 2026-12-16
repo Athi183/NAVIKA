@@ -35,7 +35,21 @@ if (existsSync(reviewSource)) {
 
 // Embed the standalone viewer build unchanged so the kiosk preview uses the
 // same full semantic model as ramanujan-viewer, rather than a second renderer.
-execFileSync('npm', ['run', 'build'], { cwd: viewerRoot, stdio: 'inherit' })
+// On Windows npm is exposed as a .cmd shim, which spawnSync cannot execute
+// directly. Prefer the npm CLI path supplied by npm scripts; fall back to
+// the platform command when this file is run directly with Node.
+const npmCli = process.env.npm_execpath
+if (npmCli && existsSync(npmCli)) {
+  execFileSync(process.execPath, [npmCli, 'run', 'build'], { cwd: viewerRoot, stdio: 'inherit' })
+} else if (process.platform === 'win32') {
+  execFileSync('npm.cmd', ['run', 'build'], {
+    cwd: viewerRoot,
+    stdio: 'inherit',
+    shell: true,
+  })
+} else {
+  execFileSync('npm', ['run', 'build'], { cwd: viewerRoot, stdio: 'inherit' })
+}
 if (!existsSync(join(viewerBuild, 'index.html'))) {
   throw new Error(`Ramanujan viewer build did not produce ${viewerBuild}/index.html`)
 }

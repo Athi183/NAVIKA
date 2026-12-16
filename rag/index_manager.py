@@ -1,7 +1,6 @@
 """Build, validate and atomically activate immutable FAISS index releases."""
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -10,6 +9,11 @@ import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
@@ -35,18 +39,33 @@ def _atomic_json(path: Path, value: dict) -> None:
 
 @contextmanager
 def ingestion_lock(index_root: Path):
-    """Prevent overlapping ingestion runs on the supported Linux backend."""
+    """Prevent overlapping ingestion runs on Windows and Unix backends."""
     index_root.mkdir(parents=True, exist_ok=True)
     lock_path = index_root / ".ingest.lock"
-    with lock_path.open("w", encoding="utf-8") as stream:
+    # msvcrt locks a byte range and requires the byte to exist. Binary append
+    # mode also avoids text-mode offsets changing on Windows.
+    with lock_path.open("a+b") as stream:
+        if os.name == "nt":
+            stream.seek(0, os.SEEK_END)
+            if stream.tell() == 0:
+                stream.write(b"\0")
+                stream.flush()
+            stream.seek(0)
         try:
-            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
+            if os.name == "nt":
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, OSError) as error:
             raise RuntimeError("Another knowledge-base build is already running.") from error
         try:
             yield
         finally:
-            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+            if os.name == "nt":
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
 def build_and_activate(

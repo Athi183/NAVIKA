@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, ArrowRight, Map, Navigation } from 'lucide-react'
 import MGeorgeBuilding3D from '../navigation/MGeorgeBuilding3D'
-import { floorName, formatDuration, loadBuilding, routeFromKiosk, routeScene, routeSummary, SITE } from '../../services/mgeorgeRoute'
+import { floorName, formatDuration, loadBuilding, routeFromKiosk, routeScene, routeSummary, SITE, stepStretch } from '../../services/mgeorgeRoute'
 
 export default function InlineRoutePreview({ placeId, onOpenFullRoute }) {
   const [model, setModel] = useState(null)
   const [error, setError] = useState('')
+  const [currentStep, setCurrentStep] = useState(0)
+  const [mapMode, setMapMode] = useState('step')
 
   useEffect(() => {
     let active = true
@@ -26,6 +29,13 @@ export default function InlineRoutePreview({ placeId, onOpenFullRoute }) {
   }, [model, placeId])
   const route = useMemo(() => model && destination ? routeFromKiosk(model, destination) : null, [model, destination])
   const scene = useMemo(() => model && route && destination ? routeScene(model, route, destination) : null, [model, route, destination])
+  const activeStep = route?.steps[currentStep] ?? null
+  const activeStretch = useMemo(() => route && activeStep ? stepStretch(route, currentStep) : null, [route, activeStep, currentStep])
+
+  useEffect(() => {
+    setCurrentStep(0)
+    setMapMode('step')
+  }, [route])
 
   if (error) return <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">The location matched, but the route map could not be loaded. Open Navigation to try the full map.</p>
   if (!model) return <p className="mt-3 rounded-xl bg-slate-100 p-3 text-sm text-slate-600">Loading the route…</p>
@@ -40,6 +50,25 @@ export default function InlineRoutePreview({ placeId, onOpenFullRoute }) {
         </div>
         <p className="mt-1 text-sm leading-5 text-slate-700">{routeSummary(route, destination)}</p>
       </div>
+      {activeStep && <div className="border-y border-slate-200 bg-red-50 px-3 py-3" aria-live="polite">
+        <div className="flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-wide text-slate-600">
+          <span className="flex items-center gap-1"><Navigation className="h-4 w-4 text-brand-600" />Step {currentStep + 1} of {route.steps.length}</span>
+          <span>{floorName(activeStep.floor)}</span>
+        </div>
+        <p className="mt-1 text-sm font-semibold leading-5 text-slate-900">{activeStep.text}</p>
+        <div className="mt-3 flex gap-2">
+          <button type="button" disabled={currentStep === 0}
+            onClick={() => { setCurrentStep((step) => Math.max(0, step - 1)); setMapMode('step') }}
+            className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 disabled:opacity-45">
+            <ArrowLeft className="h-4 w-4" />Previous
+          </button>
+          <button type="button" disabled={currentStep === route.steps.length - 1}
+            onClick={() => { setCurrentStep((step) => Math.min(route.steps.length - 1, step + 1)); setMapMode('step') }}
+            className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-ink-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-45">
+            Next step<ArrowRight className="h-4 w-4" />
+          </button>
+        </div>
+      </div>}
       <div className="h-56 border-y border-slate-200 bg-[#202025]">
         <MGeorgeBuilding3D
           model={model}
@@ -49,7 +78,15 @@ export default function InlineRoutePreview({ placeId, onOpenFullRoute }) {
           destination={destination}
           showSite={scene.outside}
           focus={scene.focus}
+          follow={mapMode === 'step' ? activeStretch : null}
         />
+      </div>
+      <div className="flex items-center justify-between gap-3 px-3 py-2">
+        <span className="text-xs text-slate-500">{mapMode === 'step' ? 'Map follows the current step' : 'Full route overview'}</span>
+        <button type="button" onClick={() => setMapMode((mode) => mode === 'step' ? 'overview' : 'step')}
+          className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+          <Map className="h-4 w-4" />{mapMode === 'step' ? 'Full route' : 'Follow step'}
+        </button>
       </div>
       <details className="border-b border-slate-200 px-3 py-2">
         <summary className="cursor-pointer text-sm font-semibold text-slate-700">Step-by-step directions</summary>

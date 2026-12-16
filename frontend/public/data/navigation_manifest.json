@@ -1,6 +1,6 @@
 {
   "schema_version": "navika-navigation-manifest-1",
-  "graph_version": "nav-c96cdcc1f7032a3f",
+  "graph_version": "nav-a6190a711ecf0a5c",
   "generated_from": "frontend/public/data/MGeorge_nav, Ramanujan_nav, and campus walkable graph JSON",
   "review_status": "auto_generated_requires_review",
   "validation": {
@@ -105,8 +105,8 @@
   "files": [
     {
       "path": "MGeorge_nav/building.json",
-      "sha256": "6251d0898c311a4c05b0246e58e153a1b7c4da81aa828501b1ceb61b32c6058c",
-      "bytes": 27759
+      "sha256": "be4d27f6c8c0719a2756be0f4b66632f17b5ab7da98b776d41096a8dd072d43e",
+      "bytes": 29421
     },
     {
       "path": "MGeorge_nav/floor_00_walkable_graph.json",
@@ -140,8 +140,8 @@
     },
     {
       "path": "Ramanujan_nav/building.json",
-      "sha256": "62331aeb3a038f537d5e583815706789d8e54825688a09b2bda00d3991c87372",
-      "bytes": 12728
+      "sha256": "2a1f27e8c9bdb9129400512cf54f9f7c33cbdee9b46b6863d282c9877c1e3836",
+      "bytes": 13393
     },
     {
       "path": "Ramanujan_nav/floor_R0_walkable_graph.json",
