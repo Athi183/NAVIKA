@@ -365,6 +365,17 @@ def understand_query(clean_text):
     breaking the pipeline entirely.
     """
 
+    # These small conversational intents are already handled by the
+    # explainable keyword rules above. Do not spend an LLM request to
+    # classify them; they must keep working when the provider is rate-limited.
+    intent, confidence = classify_intent(clean_text)
+    if intent in {"greeting", "goodbye", "help"}:
+        return {
+            "intent": intent,
+            "confidence": round(confidence, 2),
+            "entities": [],
+        }
+
     try:
         return classify_with_llm(clean_text)
 

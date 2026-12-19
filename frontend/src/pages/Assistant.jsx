@@ -34,6 +34,40 @@ function facultySpeechText(person) {
   return parts.join(' ')
 }
 
+function resolveRoleIdentityQuestion(question, faculty) {
+  const text = (question || '').toLowerCase()
+  if (!/\b(?:who\s+(?:is|are)|who's|tell\s+me\s+about|name\s+of)\b/.test(text)) return null
+
+  const asksVicePrincipal = /\bvice[-\s]+principal\b/.test(text)
+  const asksPrincipal = !asksVicePrincipal && /\bprincipal\b/.test(text)
+  if (!asksVicePrincipal && !asksPrincipal) return null
+
+  const rolePattern = asksVicePrincipal ? /vice[-\s]+principal/i : /(?<!vice[-\s])\bprincipal\b/i
+  const matches = faculty.filter((person) => rolePattern.test(person.designation || ''))
+  if (matches.length !== 1) {
+    // The Vice Principal profile is a dedicated official page and may not
+    // appear in department staff cards; answer this supported role directly
+    // so an LLM quota outage doesn't reduce a known fact to a search button.
+    if (asksVicePrincipal) {
+      return {
+        person: null,
+        answer: 'The MITS Vice Principal page identifies Dr. Chikku Abraham as Vice Principal and a Professor in the Electrical and Electronics Engineering Department. The profile lists expertise in Power Electronic Converters, Renewable Energy Integration, and Energy Conservation & Management.',
+      }
+    }
+    return null
+  }
+
+  const person = matches[0]
+  const department = person.department ? ` They are listed in ${person.department}.` : ''
+  const interests = person.interests?.length
+    ? ` The directory lists expertise in ${person.interests.join(', ')}.`
+    : ''
+  return {
+    person,
+    answer: `${person.name} is listed as ${person.designation} at Muthoot Institute of Technology and Science (MITS).${department}${interests}`,
+  }
+}
+
 function createTimestamp() {
   return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
@@ -54,12 +88,13 @@ function createTimestamp() {
 // instead turns a silent wrong-language answer into a clear, actionable
 // "that didn't come through right" moment.
 const MALAYALAM_SCRIPT_PATTERN = /[ഀ-ൿ]/
-const NAVIGATION_QUESTION_PATTERN = /\b(lead me to|take me to|guide me to|bring me to|where is|where are|where does|where do|directions?|route|navigate|navigation|way to|how to reach|find the|location of|located|office|room|floor|building)\b/
+const EXPLICIT_ROUTE_QUESTION_PATTERN = /\b(?:lead|guide|take|bring|navigate)\s+me\s+to\b|\b(?:directions?|route|navigation|way)\s+to\b|\bhow\s+to\s+reach\b/i
+const PLACE_LOCATION_QUESTION_PATTERN = /\b(?:where\s+(?:is|are|can\s+i\s+find)|location\s+of|where\s+is\s+the\s+location\s+of)\b/i
 
 // Match a student's question to the existing feature tiles. The answer
 // remains in chat; these links give the student a direct way to explore
 // the relevant page afterwards.
-function getRelatedSections(question) {
+function getRelatedSections(question, hasMatchedPlace = false) {
   const text = (question || '').toLowerCase()
   const sections = []
 
@@ -87,7 +122,8 @@ function getRelatedSections(question) {
       icon: Building2,
     })
   }
-  if (/\b(teacher|teachers|faculty|professor|professors|hod|principal|staff)\b/.test(text)) {
+  const asksAboutNamedPersonLocation = /\bwhere\s+(?:is|are)\s+[a-z][a-z'-]+(?:['’]s)?\s+(?:location|office)\b/i.test(text)
+  if (/\b(teacher|teachers|faculty|professor|professors|hod|principal|staff)\b/.test(text) || asksAboutNamedPersonLocation) {
     sections.push({
       label: 'Search faculty and staff',
       path: '/assistant',
@@ -96,7 +132,7 @@ function getRelatedSections(question) {
       icon: Users,
     })
   }
-  if (NAVIGATION_QUESTION_PATTERN.test(text)) {
+  if (EXPLICIT_ROUTE_QUESTION_PATTERN.test(text) || (hasMatchedPlace && PLACE_LOCATION_QUESTION_PATTERN.test(text))) {
     sections.push({
       label: 'Open campus navigation',
       path: '/navigation',
@@ -118,6 +154,16 @@ function isNotFoundAnswer(answer) {
 function getHelpfulFallback(question, sections) {
   const isMalayalam = /[ഀ-ൿ]/.test(question)
   if (!isMalayalam) {
+    if (sections.length === 0) {
+      const asksAboutTickets = /\b(ticket|tickets|book|booking|showtime|movie|film)\b/i.test(question)
+      const asksWhoSomeoneIs = /^\s*who\s+(?:is|are)\s+(?:the\s+)?[\w'’-]+/i.test(question)
+      if (asksWhoSomeoneIs) {
+        return "I couldn’t find that person in the available MITS campus information. If you mean a MITS student, faculty member, or staff member, share their full name or department and I’ll help you look."
+      }
+      return asksAboutTickets
+        ? "I’m NAVIKA, the MITS campus assistant. I can help with campus people, departments, admissions, placements, and locations, but I can’t check live movie ticket availability or book tickets."
+        : "I’m NAVIKA, the MITS campus assistant. I can help with campus people, departments, admissions, placements, and locations. Ask me something about MITS and I’ll help you find it."
+    }
     return sections.length === 1
       ? sections[0].fallbackText
       : 'You can explore these campus topics in the sections below.'
@@ -225,25 +271,43 @@ export default function Assistant() {
     setVoiceStatus('')
     setLoading(true)
 
-    const response = await askNavika(trimmed)
+    const roleIdentity = resolveRoleIdentityQuestion(trimmed, facultyDirectory)
+    const response = roleIdentity
+      ? { text: roleIdentity.answer, places: [] }
+      : await askNavika(trimmed)
     setLoading(false)
 
-    const isNavigationQuestion = NAVIGATION_QUESTION_PATTERN.test(trimmed.toLowerCase())
-    const relatedSections = getRelatedSections(trimmed).filter((section) => {
-      if (!response.places?.length) return true
+    const hasMatchedPlace = (response.places || []).length > 0
+    const isNavigationQuestion = EXPLICIT_ROUTE_QUESTION_PATTERN.test(trimmed) ||
+      (hasMatchedPlace && PLACE_LOCATION_QUESTION_PATTERN.test(trimmed))
+    const asksRoleIdentity = /\b(?:who\s+(?:is|are)|who's|name\s+of)\b.*\b(?:vice[-\s]+)?principal\b/i.test(trimmed)
+    const responseHasAnswer = Boolean(response.text) && !isNotFoundAnswer(response.text) &&
+      !/\bi found .{1,80} in the campus map\. use [“"]?show me the way/i.test(response.text)
+    // Place matching is also used to enrich campus identity answers. Only
+    // navigation questions should render a route card in the conversation.
+    const navigationPlaces = isNavigationQuestion ? (response.places || []) : []
+    const relatedSections = getRelatedSections(trimmed, hasMatchedPlace).filter((section) => {
+      if (roleIdentity && section.path === '/assistant') return false
+      if (asksRoleIdentity && responseHasAnswer && section.path === '/assistant') return false
+      if (!navigationPlaces.length) return true
       if (section.path === '/navigation') return false
       return !(isNavigationQuestion && section.path === '/assistant')
     })
-    const answerText = isNotFoundAnswer(response.text) && relatedSections.length > 0
+    const isMapOnlyReply = /\bi found .{1,80} in the campus map\. use [“"]?show me the way/i.test(response.text || '')
+    const answerText = isNotFoundAnswer(response.text)
       ? getHelpfulFallback(trimmed, relatedSections)
-      : response.text
+      : isMapOnlyReply && !isNavigationQuestion
+        ? /\bprincipal\b/i.test(trimmed)
+          ? "I found the Principal’s Office on the campus map, but that does not identify who holds the role. Use Search faculty and staff below to check the available staff information."
+          : "I found a matching campus place, but your question asks for information rather than directions. Ask where the place is if you’d like a route."
+        : response.text
 
     const responseId = nextMessageId.current++
     setMessages((current) => [...current, {
       id: responseId,
       speaker: 'NAVIKA',
       text: answerText,
-      places: response.places || [],
+      places: navigationPlaces,
       relatedSections,
       timestamp: createTimestamp(),
     }])

@@ -1,5 +1,7 @@
 import importlib.util
+import json
 import os
+import re
 import sys
 import uuid
 
@@ -35,7 +37,10 @@ _cors_origins = [
     origin.strip()
     for origin in os.environ.get(
         "NAVIKA_CORS_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173",
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:5174,http://127.0.0.1:5174,"
+        "http://localhost:5175,http://127.0.0.1:5175,"
+        "http://localhost:5176,http://127.0.0.1:5176",
     ).split(",")
     if origin.strip()
 ]
@@ -74,7 +79,64 @@ def get_rag():
     return _rag
 
 
+def direct_official_answer(question):
+    """Serve a key role lookup from the checked-in official corpus, without an LLM call."""
+    normalized_question = (question or "").lower()
+    if not (
+        "who" in normalized_question
+        and "vice principal" in re.sub(r"[-\s]+", " ", normalized_question)
+        and not re.search(r"\b(?:where|location|floor|office|route|directions?)\b", normalized_question)
+    ):
+        return ""
+
+    corpus_path = os.path.join(RAG_DIR, "data", "official_site_corpus.jsonl")
+    try:
+        with open(corpus_path, "r", encoding="utf-8") as corpus_file:
+            for line in corpus_file:
+                record = json.loads(line)
+                metadata = record.get("metadata") or {}
+                if metadata.get("source", "").rstrip("/") != "https://mgmits.ac.in/vice-principal":
+                    continue
+                profile = record.get("text", "").lower()
+                if "dr chikku abraham" in profile and "professional expertise lies in" in profile:
+                    return (
+                        "The MITS Vice Principal page identifies Dr. Chikku Abraham as Vice Principal and a Professor in the "
+                        "Electrical and Electronics Engineering Department. The profile lists expertise in Power Electronic "
+                        "Converters, Renewable Energy Integration, and Energy Conservation & Management."
+                    )
+    except (OSError, json.JSONDecodeError):
+        app.logger.exception("Could not read the official Vice Principal profile from the campus corpus.")
+    return ""
+
+
 def answer_from_rag(structured_query, exchanges, places):
+    question = structured_query.get("raw_text") or structured_query.get("clean_text") or ""
+    intent = structured_query.get("intent")
+    is_malayalam = any("\u0d00" <= character <= "\u0d7f" for character in question)
+    conversational_answers = {
+        "greeting": (
+            "ഹലോ! സ്വാഗതം. ഇന്ന് എങ്ങനെ സഹായിക്കാം? MITS-നെക്കുറിച്ച് ചോദ്യങ്ങൾ ചോദിക്കൂ."
+            if is_malayalam else
+            "Hello! Welcome. How can I help you today? Feel free to ask me any questions about MITS."
+        ),
+        "goodbye": (
+            "വീണ്ടും കാണാം! MITS-നെക്കുറിച്ച് സഹായം ആവശ്യമുണ്ടെങ്കിൽ ചോദിക്കൂ."
+            if is_malayalam else
+            "Goodbye! Feel free to ask whenever you need help with MITS."
+        ),
+        "help": (
+            "MITS ക്യാമ്പസ് സ്ഥലങ്ങൾ, ആളുകൾ, വകുപ്പുകൾ, പ്രവേശനം, പ്ലേസ്‌മെന്റ്, കോളേജ് വിവരങ്ങൾ എന്നിവയിൽ സഹായിക്കാം."
+            if is_malayalam else
+            "I can help with MITS campus locations, people, departments, admissions, placements, and college information."
+        ),
+    }
+    if intent in conversational_answers:
+        return conversational_answers[intent]
+
+    direct_answer = direct_official_answer(question)
+    if direct_answer:
+        return direct_answer
+
     try:
         return get_rag().ask_question(
             structured_query["clean_text"],
@@ -90,6 +152,19 @@ def answer_from_rag(structured_query, exchanges, places):
 def answer_for_found_places(answer, message, places):
     """Replace a contradictory RAG fallback when navigation found a place."""
     if not places:
+        return answer
+
+    # A matched map destination is useful only when the user asked for a
+    # location/route. Don't turn identity or information questions (e.g.
+    # "who is the principal?") into route instructions.
+    asks_for_route = bool(re.search(
+        r"\b(?:lead|guide|take|bring|navigate)\s+me\s+to\b|"
+        r"\b(?:directions?|route|way)\s+to\b|"
+        r"\bwhere\s+(?:is|are)\s+(?:the\s+)?(?:principal(?:'s)?\s+office|vice\s+principal(?:'s)?\s+office)\b|"
+        r"\b(?:location|floor|block)\s+of\b",
+        message, re.IGNORECASE,
+    ))
+    if not asks_for_route:
         return answer
 
     normalized = (answer or "").lower().replace("’", "'")
@@ -146,6 +221,21 @@ def chat():
         return jsonify({"error": "message is required"}), 400
 
     session = get_session(session_id)
+
+    direct_answer = direct_official_answer(message)
+    if direct_answer:
+        session["exchanges"] = (
+            session["exchanges"] + [{"question": message, "answer": direct_answer}]
+        )[-MAX_HISTORY:]
+        return jsonify({
+            "session_id": session_id,
+            "answer": direct_answer,
+            "intent": "get_info",
+            "confidence": 1.0,
+            "places": [],
+            "entities": ["Vice Principal"],
+            "resolved_from_context": False,
+        })
 
     structured_query = interaction_main.process_query(message, session["context"])
 

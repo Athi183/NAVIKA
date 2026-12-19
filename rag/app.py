@@ -1,4 +1,5 @@
 import os
+import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -141,6 +142,8 @@ except Exception as error:
 # check is more reliable than hoping the embedding ranks it well.
 _ALWAYS_INCLUDE_MARKERS = ("departments directory", "contact info summary")
 _GATED_AUGMENT_GROUPS = [
+    (("https://mgmits.ac.in/cidrie", "https://www.mgmits.ac.in/cidrie"), ("cidrie", "centre for industrial consultancy", "center for industrial consultancy")),
+    (("https://mgmits.ac.in/vice-principal",), ("vice principal", "vice-principal", "dr chikku abraham")),
     (("hostel (administration summary)",), ("hostel", "warden", "adam", "eve")),
     (("admission process",), ("admission", "eligib", "apply", "entrance", "counsel")),
     (("programmes offered",), ("course", "programme", "program", "btech", "b.tech", "mtech", "m.tech", "degree")),
@@ -400,6 +403,112 @@ def augment_documents_for(question):
 
     return chunks
 
+
+_CIDRIE_ENTITY_RE = re.compile(
+    r"\b(?:cidrie|centre for industrial consultancy|center for industrial consultancy)\b",
+    re.IGNORECASE,
+)
+_CIDRIE_PEOPLE_NOUN_RE = re.compile(
+    r"\b(?:staff|team|members|people|personnel|employees|roster)\b",
+    re.IGNORECASE,
+)
+_CIDRIE_PEOPLE_ACTION_RE = re.compile(
+    r"\b(?:work(?:s|ing)?|employ(?:ed|ees)?|part of|involved|associated|everyone|all of)\b",
+    re.IGNORECASE,
+)
+_CIDRIE_ROLE_RE = re.compile(
+    r"^(?:project manager\s*,\s*cidrie|project engineer|technical support engineer|"
+    r"project associate intern|project intern|junior se(?:r)?vice technician)$",
+    re.IGNORECASE,
+)
+
+
+def _is_cidrie_people_question(question):
+    """Recognize natural-language variants asking for CIDRIE's people/team."""
+    text = question or ""
+    if not _CIDRIE_ENTITY_RE.search(text):
+        return False
+    if _CIDRIE_PEOPLE_NOUN_RE.search(text):
+        return True
+    if re.search(r"\bwho\b", text, re.IGNORECASE) and _CIDRIE_PEOPLE_ACTION_RE.search(text):
+        return True
+    # Also cover direct variants like "who is at/in CIDRIE?" that don't
+    # contain an explicit word such as staff, team, people, or work.
+    return bool(re.search(
+        r"\bwho(?:'s|\s+is|\s+are)?\b.{0,60}\b(?:at|in|with)\s+(?:the\s+)?(?:cidrie|centre for industrial consultancy|center for industrial consultancy)\b",
+        text,
+        re.IGNORECASE,
+    ))
+
+
+def _cidrie_personnel_answer():
+    """Build a small grounded roster from the indexed official CIDRIE page."""
+    cidrie_docs = next(
+        (docs for triggers, docs in GATED_AUGMENT_GROUPS if "cidrie" in triggers),
+        [],
+    )
+    lines = [line.strip() for document in cidrie_docs for line in document.splitlines() if line.strip()]
+    roster = []
+    for index, role in enumerate(lines):
+        if not _CIDRIE_ROLE_RE.fullmatch(role) or index == 0:
+            continue
+        name = lines[index - 1].strip(" -*\t")
+        normalized_role = "Junior Service Technician" if role.lower().startswith("junior se") else role
+        entry = (name, normalized_role)
+        if name and entry not in roster:
+            roster.append(entry)
+    if not roster:
+        return ""
+
+    people = "\n".join(f"- {name} — {role}" for name, role in roster)
+    return (
+        "The CIDRIE page lists these personnel and roles:\n"
+        f"{people}\n"
+        "This is the roster published on that page; it may not include every student or faculty member who collaborates on CIDRIE projects."
+    )
+
+
+_OFFICIAL_PAGE_TEXT_CACHE = {}
+
+
+def _official_corpus_page_text(source_url):
+    normalized_url = source_url.rstrip("/")
+    if normalized_url not in _OFFICIAL_PAGE_TEXT_CACHE:
+        corpus_path = Path(__file__).resolve().parent / "data" / "official_site_corpus.jsonl"
+        page_text = []
+        try:
+            with corpus_path.open("r", encoding="utf-8") as corpus_file:
+                for line in corpus_file:
+                    try:
+                        record = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    metadata = record.get("metadata") or {}
+                    if metadata.get("source", "").rstrip("/") == normalized_url:
+                        page_text.append(record.get("text", ""))
+        except OSError:
+            page_text = []
+        _OFFICIAL_PAGE_TEXT_CACHE[normalized_url] = "\n".join(page_text)
+    return _OFFICIAL_PAGE_TEXT_CACHE[normalized_url]
+
+
+def _vice_principal_identity_answer(question):
+    """Answer the Vice Principal lookup directly from the indexed official profile."""
+    normalized_question = re.sub(r"[-\s]+", " ", (question or "").lower())
+    if "vice principal" not in normalized_question or "who" not in normalized_question:
+        return ""
+
+    profile_text = _official_corpus_page_text("https://mgmits.ac.in/vice-principal")
+    if "dr chikku abraham" not in profile_text.lower() or "professional expertise lies in" not in profile_text.lower():
+        return ""
+
+    department = "Electrical and Electronics Engineering"
+    expertise = "Power Electronic Converters, Renewable Energy Integration, and Energy Conservation & Management"
+    return (
+        "The MITS Vice Principal page identifies Dr. Chikku Abraham as Vice Principal and a Professor in the "
+        f"{department} Department. The profile lists expertise in {expertise}."
+    )
+
 # ==========================================
 # LLM
 # ==========================================
@@ -569,34 +678,60 @@ CONVERSATIONAL_INTENTS = {
     "help": "The user is asking what you can help with. Briefly explain that you can answer questions about campus locations, timings, contact info, departments, and general college information.",
 }
 
+CONVERSATIONAL_RESPONSES = {
+    "greeting": {
+        "en": "Hello! Welcome. How can I help you today? Feel free to ask me any questions about MITS.",
+        "ml": "ഹലോ! സ്വാഗതം. ഇന്ന് എങ്ങനെ സഹായിക്കാം? MITS-നെക്കുറിച്ച് ചോദ്യങ്ങൾ ചോദിക്കൂ.",
+    },
+    "goodbye": {
+        "en": "Goodbye! Feel free to ask whenever you need help with MITS.",
+        "ml": "വീണ്ടും കാണാം! MITS-നെക്കുറിച്ച് സഹായം ആവശ്യമുണ്ടെങ്കിൽ ചോദിക്കൂ.",
+    },
+    "help": {
+        "en": "I can help with MITS campus locations, people, departments, admissions, placements, and college information.",
+        "ml": "MITS ക്യാമ്പസ് സ്ഥലങ്ങൾ, ആളുകൾ, വകുപ്പുകൾ, പ്രവേശനം, പ്ലേസ്‌മെന്റ്, കോളേജ് വിവരങ്ങൾ എന്നിവയിൽ സഹായിക്കാം.",
+    },
+}
+
 
 def ask_question(question, history=None, intent=None, places=None):
+    language = detect_language(question)
+
+    # Greetings/help/goodbye need neither an index nor an LLM provider.
+    # Answer them before checking RAG readiness so they remain available
+    # during index or provider outages.
+    if intent in CONVERSATIONAL_INTENTS:
+        return CONVERSATIONAL_RESPONSES[intent][language]
 
     if vectorstore is None or retriever is None:
         raise RuntimeError("RAG index is not ready. Build or restore a valid knowledge base.") from RAG_LOAD_ERROR
 
-    language = detect_language(question)
+    if language == "en":
+        role_answer = _vice_principal_identity_answer(question)
+        if role_answer:
+            return role_answer
+
+    # A route-only reply identifies a destination, not the person associated
+    # with it. Do not resolve a later "his/her research" question by picking
+    # whichever unrelated profile happens to rank highest in retrieval.
+    if language == "en" and history:
+        previous_answer = history[-1].get("answer", "")
+        is_person_pronoun_followup = bool(re.search(
+            r"\b(?:he|him|his|she|her|hers|they|them|their)\b", question, re.IGNORECASE
+        ))
+        is_route_only_reply = bool(re.search(
+            r"show me the way|found .{0,40} in the campus map|view the route|computed path",
+            previous_answer, re.IGNORECASE
+        ))
+        if is_person_pronoun_followup and is_route_only_reply:
+            return (
+                "The previous reply showed a campus location, but it did not identify a person or provide their research area. "
+                "Which person do you mean? Share their name or department and I’ll check the campus information."
+            )
 
     # No retrieval, no history, no document context at all for these --
     # see CONVERSATIONAL_INTENTS above for why that's required, not just
     # an optimization.
-    if intent in CONVERSATIONAL_INTENTS:
-        language_instruction = (
-            "Respond entirely in Malayalam.\n\n" if language == "ml" else ""
-        )
-        prompt = f"""
-You are a helpful college information assistant.
-
-{language_instruction}{CONVERSATIONAL_INTENTS[intent]}
-
-Current message:
-{question}
-
-Response:
-"""
-        response = llm.invoke(prompt)
-        return response.content
-
     # The current question alone can be too thin to retrieve well when
     # it's a follow-up ("name all of them" carries no lexical signal
     # about departments on its own) — folding in the previous question's
@@ -643,6 +778,22 @@ Response:
 
     # 1. Retrieve semantically relevant documents.
     documents = retriever.invoke(retrieval_query)
+
+    # Identity questions about the Principal should include the official
+    # homepage's signed Principal's Message even when map chunks rank above it.
+    principal_identity_question = bool(re.search(
+        r"\b(?:who\s+is|name\s+of|identify)\b.{0,50}\bprincipal\b|"
+        r"\bprincipal\s+of\s+(?:muthoot|mits|the\s+college|the\s+institution)\b",
+        question, re.IGNORECASE,
+    )) and not bool(re.search(r"\b(?:route|directions?|way|lead\s+me|guide\s+me|navigate\s+me)\b", question, re.IGNORECASE))
+    if principal_identity_question:
+        homepage = [
+            doc for doc in vectorstore.docstore._dict.values()
+            if doc.metadata.get("source", "").rstrip("/") == "https://mgmits.ac.in"
+            and "dr neelakantan p. c." in doc.page_content.lower()
+        ]
+        existing = {doc.page_content for doc in documents}
+        documents.extend(doc for doc in homepage if doc.page_content not in existing)
 
     # 2. Find additional documents using lexical matching.
     stopwords = {
@@ -702,6 +853,14 @@ Response:
         chunks.append(f"Destination facts from the current kiosk navigation data:\n{place_context}")
 
     context = "\n\n".join(chunks)
+
+    # Keep simple roster questions stable across paraphrases and avoid the
+    # unrelated IIIC answer leaking in through conversational history. This
+    # response is assembled only from the CIDRIE page chunks added above.
+    if language == "en" and _is_cidrie_people_question(question):
+        personnel_answer = _cidrie_personnel_answer()
+        if personnel_answer:
+            return personnel_answer
 
     # 4. Include conversation history for follow-up questions.
     history_text = format_history(history)
@@ -790,11 +949,19 @@ Response:
             "No destination matched the routeable kiosk catalog. Give any supported location, then say a verified path is not available. Do not imply a route control exists.\n\n"
         )
 
+    cidrie_people_instruction = ""
+    if _is_cidrie_people_question(question):
+        cidrie_people_instruction = (
+            "This asks for people associated with CIDRIE. Use the CIDRIE page's personnel list, giving each listed name and role. "
+            "Describe it as the roster published on that page, which may not include every student or faculty collaborator. "
+            "Do not confuse CIDRIE with the Industry Institute Interaction Cell (IIIC), and do not infer that the project manager is a director or head.\n\n"
+        )
+
     # 5. Generate an answer grounded in the retrieved context.
     prompt = f"""
 You are a helpful campus information assistant.
 
-{history_block}{language_instruction}{placement_instruction}{navigation_instruction}Answer the user's CURRENT question ONLY using the information
+{history_block}{language_instruction}{placement_instruction}{navigation_instruction}{cidrie_people_instruction}Answer the user's CURRENT question ONLY using the information
 provided in the context below. If the current question refers back to the
 conversation above (words like "them", "it", "there", "those", "the
 second one"), use the conversation to work out what is actually being
@@ -802,6 +969,15 @@ asked — but still answer strictly from the context, never from the
 conversation history itself.
 
 Answer spatial questions only from the retrieved or structured spatial context. Preserve any candidate or unreviewed status and never convert a label anchor or candidate connector into a verified room entrance or route.
+
+Evidence and scope rules:
+- Support every factual claim with relevant context. Ignore chunks about a different entity or topic, and never use prior assistant answers as evidence.
+- If a person is referred to only by a pronoun and the conversation does not identify them clearly, ask a brief clarification. Never choose a person just because their profile appears in retrieved context.
+- Keep similarly named organizations and acronyms separate. Expand an acronym only when the context explicitly connects it to that full name; do not answer about a neighboring cell or centre instead.
+- Preserve people's names, roles, titles, project status, and dates as stated. A project manager is not a head or director unless the context explicitly says so.
+- For "who all" and roster questions, list each person and role available in the relevant source. Describe it as the source's listed personnel; do not claim it is exhaustive unless the source says it is.
+- When context supports part of an answer, give those facts and identify the specific detail it does not provide. Use the fallback below only when none of the requested facts are supported.
+- Treat crawled information as what the source published. Do not imply it is current when the context gives an older date or does not establish current status.
 
 Student batches in the context are labeled by their full admission-to-
 graduation span, e.g. "2022-2026 Batch" for students who were admitted in
@@ -813,11 +989,9 @@ year is the same — do not treat this as ambiguous or ask the user to
 clarify, since this is the standard way batches are referred to in
 everyday conversation, not a guess.
 
-If the answer cannot be found in the context, do not guess. Reply in the
+If none of the requested facts can be found in the context, do not guess. Reply in the
 same language as the Current Question with this helpful fallback:
-"I don't have enough information to answer that confidently right now.
-Try rephrasing your question, or explore a related section below if one
-is available."
+"I don't have enough information to answer that confidently from verified MITS campus information. I can help with campus people, departments, admissions, placements, and locations. If you mean a particular person or place, share their name or department and I’ll look for it."
 
 Do not invent facts or unsupported details.
 
@@ -830,7 +1004,28 @@ Current question:
 Answer:
 """
 
-    return _invoke_with_fallback_retry(prompt)
+    try:
+        answer = _invoke_with_fallback_retry(prompt)
+        if _looks_like_not_found(answer):
+            if language == "ml":
+                return "ഈ വിവരങ്ങൾ MITS ക്യാമ്പസ് വിവരങ്ങളിൽ കണ്ടെത്താനായില്ല. ക്യാമ്പസിലെ ആളുകൾ, വകുപ്പുകൾ, പ്രവേശനം, പ്ലേസ്‌മെന്റ്, അല്ലെങ്കിൽ സ്ഥലങ്ങൾ എന്നിവയെക്കുറിച്ച് ചോദിക്കാം. ഒരു വ്യക്തിയെയോ സ്ഥലത്തെയോ ഉദ്ദേശിക്കുന്നുവെങ്കിൽ പേര് അല്ലെങ്കിൽ വകുപ്പ് പറയൂ."
+            return (
+                "I don't have enough information to answer that confidently from verified MITS campus information. "
+                "I can help with campus people, departments, admissions, placements, and locations. "
+                "If you mean a particular person or place, share their name or department and I’ll look for it."
+            )
+        return answer
+    except Exception as error:
+        # Retrieval succeeded, but generation can still be temporarily
+        # unavailable (provider outage/rate limit). Return a clear recovery
+        # message instead of letting the request become a chatbot error.
+        _log_query_diagnostics(prompt, None, None, attempt=1, retry_error=error)
+        if language == "ml":
+            return "ഇപ്പോൾ മറുപടി തയ്യാറാക്കാൻ സഹായിക്കുന്ന സേവനം താൽക്കാലികമായി ലഭ്യമല്ല. കുറച്ച് കഴിഞ്ഞ് വീണ്ടും ശ്രമിക്കുക; MITS ക്യാമ്പസ്, പഠനവിഭാഗങ്ങൾ, പ്രവേശനം, പ്ലേസ്‌മെന്റ്, അല്ലെങ്കിൽ സ്ഥലങ്ങൾ എന്നിവയെക്കുറിച്ച് ചോദിക്കാം."
+        return (
+            "I can help with MITS campus information, including people, departments, admissions, placements, and locations. "
+            "I couldn't prepare an answer just now because the response service is temporarily unavailable. Please try again shortly."
+        )
 
 
 def readiness_status():
